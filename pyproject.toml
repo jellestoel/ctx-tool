@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=61.0"] # Specify setuptools as the build backend
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ctx-tool" # Or choose a more unique PyPI name if you plan to publish
+version = "0.1.0" # Initial version
+description = "Project-local, tag-based context management for LLMs."
+readme = "README.md"
+requires-python = ">=3.7" # Update if you use newer features (e.g., Python 3.6 in original)
+license = { text = "MIT" } # Or choose another license
+authors = [
+    { name = "Your Name", email = "your.email@example.com" },
+]
+classifiers = [ # Standard classifiers
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Topic :: Utilities",
+    "Environment :: Console",
+]
+# Add dependencies here if you add external libraries later
+# dependencies = [
+#    "some-library>=1.0",
+# ]
+
+[project.scripts]
+# This makes the 'ctx' command available after installation,
+# pointing to the 'main_func' function in the 'ctx.main' module.
+ctx = "ctx.main:main_func"
+
+[project.urls] # Optional: Links for users
+"Homepage" = "https://github.com/yourusername/ctx-tool" # Change URL
+"Repository" = "https://github.com/yourusername/ctx-tool" # Change URL
+
+# Optional: Tell setuptools where to find the package (useful with src layout)
+[tool.setuptools.packages.find]
+where = ["src"]
+
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0", # Use pytest for testing
+    "pytest-cov",  # Optional: for checking test coverage
+]
