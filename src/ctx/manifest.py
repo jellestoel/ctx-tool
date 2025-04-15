@@ -190,112 +190,145 @@ def _update_manifest(manifest_path: Path, project_root: Optional[Path], updates:
 
 
 # --- Command Implementation ---
-
 def cmd_manifest_add(args: argparse.Namespace, app_config: AppConfig):
-    """Handles the 'manifest add' command."""
+    """Handles the 'manifest add' command, including directory recursion."""
     utils.debug_print(f"Running cmd_manifest_add with args: {args}")
 
-#    tags_to_apply = utils.parse_tags(args.tags) if args.tags else set()
     tags_to_apply: Set[str] = set()
-
-    files_to_process_input: List[str] = []
-    found_by_pattern_count = 0
-
     if args.tags:
-        # args.tags is a list like ['foo', 'bar'] because of nargs='+'
-        # Use set.update() to add all items from the list into the set
         tags_to_apply.update(args.tags)
         utils.debug_print(f"Applying tags: {tags_to_apply}")
 
-    # --- Determine files to process ---
+    # --- Stage 1: Collect Initial Potential Items (Files, Dirs, Patterns) ---
+    items_to_process_input: List[str] = []
+    source_description = "" # For summary message
+
     if args.pattern:
         pattern = args.pattern
-        utils.debug_print(f"Finding files with pattern: '{pattern}' relative to {Path.cwd()}")
+        source_description = f"Pattern '{pattern}'"
+        utils.debug_print(f"Finding items with pattern: '{pattern}' relative to {Path.cwd()}")
         try:
-            # Glob runs relative to CWD
-            # Important: Need to handle potential errors during globbing itself
-            glob_results = glob_lib.glob(pattern, recursive=True, root_dir=Path.cwd()) # Ensure CWD context
-            files_to_process_input.extend(glob_results)
-            found_by_pattern_count = len(glob_results)
-            print(f"Pattern '{pattern}' matched {found_by_pattern_count} item(s). Processing...")
+            # Glob runs relative to CWD. We need to handle dirs/files later.
+            glob_results = glob_lib.glob(pattern, recursive=True, root_dir=Path.cwd())
+            items_to_process_input.extend(glob_results)
+            print(f"{source_description} matched {len(glob_results)} item(s). Processing...")
         except Exception as e:
             print(f"Error processing glob pattern '{pattern}': {e}", file=sys.stderr)
             return # Abort if pattern fails
     elif args.files:
-        utils.debug_print(f"Processing explicit file list: {args.files}")
-        files_to_process_input.extend(args.files)
+        source_description = f"{len(args.files)} specific path(s)"
+        utils.debug_print(f"Processing explicit file/directory list: {args.files}")
+        items_to_process_input.extend(args.files)
     else:
-        # Should be prevented by argparse mutual exclusion
-        print("Error: No files or pattern specified for 'manifest add' command.", file=sys.stderr)
+        print("Error: No files, directories, or pattern specified for 'manifest add'.", file=sys.stderr)
         return
 
-    # --- Process files ---
-    manifest_updates: Dict[Path, Optional[Set[str]]] = {}
-    skipped_non_files = 0
-    skipped_ignored = 0
-    processed_count = 0 # Count items considered from input list/pattern
+    if not items_to_process_input:
+        print(f"No items found from {source_description}.")
+        return
 
-    # Get unique absolute paths
-    potential_paths: Set[Path] = set()
-    for item_str in files_to_process_input:
+    # --- Stage 2: Resolve Inputs and Expand Directories ---
+    # This set will hold the absolute paths of all potential *files* to consider
+    final_file_paths_to_consider: Set[Path] = set()
+    processed_input_count = 0
+    directories_scanned = 0
+    skipped_explicit_non_files = 0
+    items_found_in_dirs = 0
+
+    unique_initial_paths: Set[Path] = set()
+    for item_str in items_to_process_input:
+        # Resolve relative to CWD first, as glob/user input usually is
         abs_path = utils.get_absolute_path(item_str)
-        potential_paths.add(abs_path)
+        unique_initial_paths.add(abs_path)
 
-    if not potential_paths:
-        print("No valid file paths found to process.")
-        return
+    print(f"Resolving {len(unique_initial_paths)} unique initial path(s)...")
 
-    utils.debug_print(f"Processing {len(potential_paths)} unique potential paths...")
+    for abs_path in sorted(list(unique_initial_paths)):
+        processed_input_count += 1
+        display_path_initial = utils.get_relative_path_for_display(abs_path, app_config.project_root)
 
-    for abs_path in sorted(list(potential_paths)):
-        processed_count += 1
-        display_path = utils.get_relative_path_for_storage(abs_path, app_config.project_root)
+        if abs_path.is_dir():
+            directories_scanned += 1
+            print(f"Scanning directory: {display_path_initial}...")
+            found_count_this_dir = 0
+            try:
+                for sub_item_path in abs_path.rglob('*'):
+                     # Important: Only add if the sub-item is actually a file
+                     if sub_item_path.is_file():
+                         # Resolve again to ensure absolute path consistency
+                         final_file_paths_to_consider.add(sub_item_path.resolve(strict=False))
+                         found_count_this_dir += 1
+                     # else: # Optionally log skipping sub-directories found by rglob
+                     #    utils.debug_print(f"  Skipping non-file item in directory scan: {sub_item_path}")
+                utils.debug_print(f"  Found {found_count_this_dir} potential file(s) in {display_path_initial}")
+                items_found_in_dirs += found_count_this_dir
+            except Exception as e:
+                 print(f"Warning: Error scanning directory {display_path_initial}: {e}", file=sys.stderr)
 
-        # Check if it's actually a file (glob might return dirs)
-        if not abs_path.is_file():
-            # Check if it exists at all (might be broken symlink, dir, etc.)
-            if abs_path.exists():
-                utils.debug_print(f"Skipping non-file path: {display_path}")
-            else:
-                 # File genuinely doesn't exist
-                 print(f"Warning: File '{display_path}' not found. Adding to manifest anyway.", file=sys.stderr)
-                 # Proceed to add non-existent file below
-            skipped_non_files += 1
-            # If it's not a file but doesn't exist, we *still* add it (user explicitly asked)
-            if abs_path.exists():
-                continue # Skip if it exists but is not a file (e.g., a directory)
+        elif abs_path.is_file():
+            # It's an explicitly provided file, add it directly
+             final_file_paths_to_consider.add(abs_path)
+             utils.debug_print(f"Adding explicit file: {display_path_initial}")
 
+        else:
+            # It's not a file, not a directory.
+            # Could be a broken symlink, non-existent path, etc.
+            if abs_path.exists(): # Exists but isn't file/dir we handle
+                 print(f"Skipping non-file/non-directory path: {display_path_initial}", file=sys.stderr)
+                 skipped_explicit_non_files += 1
+            else: # Doesn't exist - add it to manifest anyway as requested by user
+                 print(f"Warning: Explicit path '{display_path_initial}' not found. Adding to manifest anyway.", file=sys.stderr)
+                 final_file_paths_to_consider.add(abs_path) # Keep abs path
 
-        # Check gitignore status (only if it's an existing file or we assume it is)
-        if not args.no_ignore:
-             # Pass the actual absolute path to the ignore check
-            if utils.is_file_gitignored(abs_path, app_config.project_root):
-                print(f"Skipping gitignored file: {display_path}")
+    if not final_file_paths_to_consider:
+         print("No files found to add after resolving inputs and scanning directories.")
+         return
+
+    # --- Stage 3: Filter Files and Prepare Manifest Updates ---
+    manifest_updates: Dict[Path, Optional[Set[str]]] = {}
+    skipped_ignored = 0
+    files_processed_count = 0
+
+    print(f"Processing {len(final_file_paths_to_consider)} potential file path(s) for manifest addition...")
+
+    # Check git availability once before the loop
+    utils._check_git_availability(app_config.project_root)
+
+    for abs_filepath in sorted(list(final_file_paths_to_consider)):
+        files_processed_count += 1
+        display_path = utils.get_relative_path_for_display(abs_filepath, app_config.project_root)
+
+        # Check gitignore status
+        # We check existence implicitly via is_file() earlier for dirs/found files.
+        # Need to handle the non-existent explicit path case - don't check gitignore for it.
+        if not args.no_ignore and abs_filepath.exists(): # Only check ignore if file exists
+            if utils.is_file_gitignored(abs_filepath, app_config.project_root):
+                utils.debug_print(f"Skipping gitignored file: {display_path}")
                 skipped_ignored += 1
                 continue # Skip to the next file
 
-        # Prepare update: add or update with the specified tags
-        manifest_updates[abs_path] = tags_to_apply
+        # If we reached here, the file should be added/updated
+        manifest_updates[abs_filepath] = tags_to_apply
+        # Debug print moved to _update_manifest for add/update distinction
 
-
+    # --- Stage 4: Apply Updates and Summarize ---
     if not manifest_updates:
-        print("No files eligible for adding to manifest after filtering.")
-        if found_by_pattern_count: print(f"(Pattern initially matched {found_by_pattern_count} items)")
-        if skipped_non_files: print(f"Skipped non-files/directories: {skipped_non_files}")
-        if skipped_ignored: print(f"Skipped gitignored files: {skipped_ignored}")
+        print("No files eligible for adding to manifest after filtering (e.g., gitignore).")
+        # Add more details from counts?
+        if skipped_ignored > 0: print(f" - Skipped (gitignored): {skipped_ignored}")
         return
 
-    # Apply updates to the manifest file
     added, updated, _ = _update_manifest(app_config.manifest_path, app_config.project_root, manifest_updates)
 
-    # Print summary
+    # Print Summary
     print(f"\nManifest Add Summary:")
-    if found_by_pattern_count: print(f"- Pattern '{args.pattern}' initially matched {found_by_pattern_count} items.")
-    else: print(f"- Provided {len(files_to_process_input)} specific items.")
-    print(f"- Processed {len(potential_paths)} unique paths.")
-    if skipped_ignored > 0: print(f"- Skipped (gitignored): {skipped_ignored}")
-    if skipped_non_files > 0: print(f"- Skipped (not a file): {skipped_non_files}")
-    print(f"- Added new entries: {added}")
+    print(f"- Source: {source_description}")
+    print(f"- Initial unique paths resolved: {len(unique_initial_paths)}")
+    if directories_scanned > 0: print(f"- Directories scanned: {directories_scanned} (found {items_found_in_dirs} potential files)")
+    if skipped_explicit_non_files > 0: print(f"- Skipped explicit non-file/non-dir paths: {skipped_explicit_non_files}")
+    print(f"- Total potential files considered: {len(final_file_paths_to_consider)}")
+    if skipped_ignored > 0: print(f"- Skipped final files (gitignored): {skipped_ignored}")
+    print(f"- Added new entries to manifest: {added}")
     print(f"- Updated existing entries (tags changed): {updated}")
     no_change = len(manifest_updates) - added - updated
     if no_change > 0:
