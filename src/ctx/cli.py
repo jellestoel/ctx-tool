@@ -59,13 +59,13 @@ def setup_parser(app_config=None) -> argparse.ArgumentParser:
     group_add = parser_manifest_add.add_mutually_exclusive_group(required=True)
     group_add.add_argument("files", nargs='*', default=None, help="Path(s) to specific file(s) to add (relative or absolute).")
     group_add.add_argument("--pattern", "-p", metavar="'GLOB_PATTERN'", default=None, help="Glob pattern to find files to add (e.g., 'src/**/*.py'). Quote if needed.")
+    parser_manifest_add.set_defaults(func=manifest.cmd_manifest_add)
     # manifest remove
     parser_manifest_remove = manifest_subparsers.add_parser("remove", aliases=["rm"], help="Remove file(s) or pattern matches from the manifest.")
     parser_manifest_remove.add_argument("files_or_patterns", nargs='+', help="Path(s) or glob pattern(s) of items to remove from manifest.")
     parser_manifest_remove.set_defaults(func=manifest.cmd_manifest_remove)
     # manifest tag
     parser_manifest_tag = manifest_subparsers.add_parser("tag", help="Add tag(s) to file(s) already in the manifest, found by path or pattern.")
-    parser_manifest_add.set_defaults(func=manifest.cmd_manifest_add)
     parser_manifest_tag.add_argument("files_or_patterns", nargs='+', help="Path(s) or glob pattern(s) identifying files to tag.")
     parser_manifest_tag.add_argument( "--tags", "-t", dest="tags_to_add", metavar="TAG", nargs='+', required=True, help="Space-separated tag(s) to add.")
     parser_manifest_tag.add_argument("--no-ignore", action="store_true", help="Consider files even if they are ignored by git (they still must be in the manifest).")
@@ -122,22 +122,20 @@ def setup_parser(app_config=None) -> argparse.ArgumentParser:
     # --- Show Command ---
     parser_show = subparsers.add_parser("show", aliases=["view", "cat"], help="Concatenate and display content for files matching a scope query.") # Updated help
     parser_show.add_argument(
-        "--scope", "-s",
-        required=True,
-        metavar='"QUERY"',
+        "scope", # Name of the positional argument (will map to args.scope)
+        metavar='QUERY', # Display name in help message
         help="Query expression to select files (e.g., 'tag:backend AND NOT path:tests/**'). See docs for syntax."
     )
     parser_show.set_defaults(func=buffer.cmd_show)
 
-    # --- Copy Command --- -> Simplified definition
+    # --- Copy Command ---
     parser_copy = subparsers.add_parser("copy", aliases=["pbcopy", "clip"], help="Copy content for files matching a set or filters to clipboard.")
     parser_copy.add_argument(
-        "--scope", "-s",
-        required=True,
-        metavar='"QUERY"',
+        "scope", # Name of the positional argument (will map to args.scope)
+        metavar='QUERY', # Display name in help message
         help="Query expression to select files (e.g., 'tag:backend AND NOT path:tests/**'). See docs for syntax."
     )
-    parser_copy.set_defaults(func=buffer.cmd_copy) # Keep link, function will be updated
+    parser_copy.set_defaults(func=buffer.cmd_copy) 
 
     # --- Clear Command ---
     parser_clear = subparsers.add_parser("clear", aliases=["clean", "reset"], help="Wipes manifest & sets config (prompts for confirmation).")
@@ -162,6 +160,8 @@ def parse_and_run(app_config): # Accept app_config
     # --- Command Dispatch ---
     if hasattr(args, 'func'):
         # Call the function associated with the command
+        # The `args.scope` attribute will be populated correctly by argparse
+        # from the positional argument, so no changes needed in the command functions.
         args.func(args, app_config)
     else:
         # This should not happen if all commands link a function
