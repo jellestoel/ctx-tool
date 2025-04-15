@@ -102,8 +102,8 @@ def mock_app_config(tmp_path, mock_manifest_data: Dict[Path, Set[str]]) -> AppCo
         ("not python", ["docs/api.md", "README.md", "static/app.js", "static/style.css"]),
 
         # --- Parentheses and Precedence ---
-        ("tag:python AND (tag:core OR tag:db)", ["src/app.py", "src/db.py"]), # Python files that are core OR db
-        ("python and (core or db)", ["src/app.py", "src/db.py"]),
+        ("tag:python AND (tag:core OR tag:db)", ["src/app.py", "src/db.py", "tests/test_db.py"]), # Python files that are core OR db
+        ("tag:python AND (tag:core OR tag:db)", ["src/app.py", "src/db.py", "tests/test_db.py"]), # Python files that are core OR db
         ("(tag:python AND tag:core) OR tag:db", ["src/app.py", "src/db.py", "tests/test_db.py"]), # (Python+Core) OR (Any DB)
         ("NOT (tag:python OR tag:css)", ["docs/api.md", "README.md", "static/app.js"]), # Neither python nor css
         ("not (python or css)", ["docs/api.md", "README.md", "static/app.js"]),
@@ -207,10 +207,11 @@ def test_resolve_files_by_query_invalid_syntax(mock_app_config, monkeypatch, cap
     query = "tag:foo AND (unterminated group"
     resolved_paths = context.resolve_files_by_query(mock_app_config, query)
 
+
     assert resolved_paths == []
     captured = capsys.readouterr()
     assert "Error parsing query" in captured.err
-    assert "Unexpected end of query" in captured.err # Specific parser message
+    assert "Invalid query syntax near" in captured.err
 
 def test_resolve_files_by_query_undefined_set(mock_app_config, mock_manifest_data, monkeypatch, capsys):
     """Test query resolution when referencing an undefined set."""

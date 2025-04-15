@@ -1,196 +1,126 @@
 # src/ctx/query_parser.py
-
-from typing import Union, List, Optional, Type
+from dataclasses import dataclass, field
+from typing import List, Union, Type, Optional
 import pyparsing as pp
-from pathlib import Path # For PathTerm later
 
-# --- Define AST Node Classes ---
+# --- AST Node Definitions ---
 
 class AstNode:
     """Base class for all AST nodes."""
     pass
 
-class OperatorNode(AstNode):
-    """Base for operator nodes (AND, OR, NOT)."""
-    pass
+@dataclass
+class Tag(AstNode):
+    tag_name: str
+    def __repr__(self): return f"Tag({self.tag_name!r})" # Changed repr slightly
 
-class TermNode(AstNode):
-    """Base for terminal nodes (tag, path, etc.)."""
-    pass
+@dataclass
+class PathTerm(AstNode):
+    pattern: str
+    def __repr__(self): return f"PathTerm({self.pattern!r})"
 
-# Operators
-class And(OperatorNode):
-    def __init__(self, operands: List[AstNode]):
-        self.operands = operands
-    def __repr__(self):
-        return f"And({self.operands})"
+@dataclass
+class Set(AstNode):
+    set_name: str
+    def __repr__(self): return f"Set({self.set_name!r})"
 
-class Or(OperatorNode):
-    def __init__(self, operands: List[AstNode]):
-        self.operands = operands
-    def __repr__(self):
-        return f"Or({self.operands})"
+@dataclass
+class Untagged(AstNode):
+    def __repr__(self): return "Untagged()"
 
-class Not(OperatorNode):
-    def __init__(self, operand: AstNode):
-        self.operand = operand
-    def __repr__(self):
-        return f"Not({self.operand})"
+@dataclass
+class All(AstNode):
+    def __repr__(self): return "All()"
 
-# Terms
-class Tag(TermNode):
-    def __init__(self, tag_name: str):
-        self.tag_name = tag_name
-    def __repr__(self):
-        return f"Tag('{self.tag_name}')"
+@dataclass
+class Not(AstNode):
+    operand: AstNode
+    def __repr__(self): return f"Not({self.operand!r})"
 
-class PathTerm(TermNode): # Renamed to avoid conflict with pathlib.Path
-    def __init__(self, pattern: str):
-        # Store the raw glob pattern string
-        self.pattern = pattern
-    def __repr__(self):
-        return f"PathTerm('{self.pattern}')"
+@dataclass
+class And(AstNode):
+    operands: List[AstNode] = field(default_factory=list)
+    def __repr__(self): return f"And({self.operands!r})"
 
-class Set(TermNode):
-    def __init__(self, set_name: str):
-        self.set_name = set_name
-    def __repr__(self):
-        return f"Set('{self.set_name}')"
-
-class Untagged(TermNode):
-    def __repr__(self):
-        return "Untagged()"
-
-class All(TermNode):
-    def __repr__(self):
-        return "All()"
-
-# --- Pyparsing Grammar Definition ---
-
-def build_parser() -> pp.ParserElement:
-    """Builds the pyparsing parser for the scope query language."""
-    LPAR, RPAR = map(pp.Suppress, "()")
-    # Define keywords without actions here; actions applied in infixNotation or process_list
-    AND = pp.CaselessKeyword("AND")
-    OR = pp.CaselessKeyword("OR")
-    NOT = pp.CaselessKeyword("NOT")
-
-    # --- Define Terminals (Keep as before) ---
-    identifier = pp.Word(pp.alphanums + "_-.:")
-    path_chars = pp.alphanums + "_-.:/?*[]"
-    unquoted_path_pattern = pp.Word(path_chars)
-    quoted_string = pp.originalTextFor(pp.QuotedString('"', escChar='\\') | pp.QuotedString("'", escChar='\\'))
-    bare_identifier_tag = identifier.copy().setParseAction(lambda t: Tag(t[0]))
-    tag_term = (pp.Keyword("tag:") + identifier).setParseAction(lambda t: Tag(t[1])) | bare_identifier_tag
-    path_pattern = quoted_string.copy().setParseAction(lambda t: t[0][1:-1]) | unquoted_path_pattern
-    path_term = (pp.Keyword("path:") + path_pattern).setParseAction(lambda t: PathTerm(t[1]))
-    set_term = (pp.Keyword("set:") + identifier).setParseAction(lambda t: Set(t[1]))
-    untagged_term = pp.CaselessKeyword("untagged").setParseAction(lambda: Untagged())
-    all_term = (pp.CaselessKeyword("all") | pp.Literal("*")).setParseAction(lambda: All())
-    basic_term = pp.Group(
-                    all_term |
-                    untagged_term |
-                    set_term |
-                    path_term |
-                    tag_term
-                 ).setParseAction(lambda t: t[0][0])
-
-    # --- Revised List Processor ---
-    # This function takes the flat list like [operand, operator, operand, ...]
-    # and reduces it based on precedence.
-    def process_operator_list(tokens):
-        # Handle single term case directly
-        if not isinstance(tokens[0], (pp.ParseResults, list)):
-            return tokens[0]
-
-        tlist = tokens[0].asList()
-
-        # Helper to combine operands for a given operator type
-        def combine_operands(op1, op2, op_node_type):
-            if isinstance(op1, op_node_type):
-                 return op_node_type(op1.operands + [op2])
-            # elif isinstance(op2, op_node_type): # Handle right-assoc if needed; AND/OR are left
-            #      return op_node_type([op1] + op2.operands)
-            else:
-                 return op_node_type([op1, op2])
-
-        # Process AND / Implicit AND (Precedence Level 2) - Left Associative
-        i = 0
-        while i < len(tlist):
-            is_explicit_and = isinstance(tlist[i], str) and tlist[i].upper() == "AND"
-            is_implicit_and = tlist[i] is None # Check for our implicit marker
-            if (is_explicit_and or is_implicit_and) and i > 0 and i < len(tlist) - 1:
-                operand1 = tlist[i-1]
-                operand2 = tlist[i+1]
-                new_node = combine_operands(operand1, operand2, And)
-                tlist = tlist[:i-1] + [new_node] + tlist[i+2:]
-                i = 0 # Restart scan after reduction
-                continue
-            i += 1
-
-        # Process OR (Precedence Level 3) - Left Associative
-        i = 0
-        while i < len(tlist):
-            if isinstance(tlist[i], str) and tlist[i].upper() == "OR" and i > 0 and i < len(tlist) - 1:
-                operand1 = tlist[i-1]
-                operand2 = tlist[i+1]
-                new_node = combine_operands(operand1, operand2, Or)
-                tlist = tlist[:i-1] + [new_node] + tlist[i+2:]
-                i = 0 # Restart scan
-                continue
-            i += 1
-
-        # Final check: should be reduced to a single node
-        if len(tlist) == 1:
-            return tlist[0]
-        else:
-            # This indicates a parsing logic error or incomplete reduction
-            raise pp.ParseException(f"Expression could not be fully reduced. Remainder: {tlist}")
+@dataclass
+class Or(AstNode):
+    operands: List[AstNode] = field(default_factory=list)
+    def __repr__(self): return f"Or({self.operands!r})"
 
 
-    # --- Define Operators using infixNotation ---
-    # Let infixNotation handle the list building with operators/None as markers
-    expr = pp.infixNotation(basic_term, [
-        # Level 1: NOT (Right Associative) - Action creates the Node directly
-        (NOT, 1, pp.opAssoc.RIGHT, lambda t: Not(t[0][1])),
-        # Level 2: AND / Implicit AND (Left Associative)
-        # Use AND keyword as the marker for explicit AND
-        (AND, 2, pp.opAssoc.LEFT),
-        # Use pp.Empty with a parse action that returns None for implicit AND
-        (pp.Empty().setParseAction(lambda: None), 2, pp.opAssoc.LEFT),
-        # Level 3: OR (Left Associative)
-        # Use OR keyword as the marker
-        (OR, 2, pp.opAssoc.LEFT),
-    ]).setParseAction(process_operator_list) # Apply the final list reducer
+# --- PyParsing Grammar Definition ---
+
+# Keywords (case-insensitive)
+TAG = pp.CaselessKeyword("tag") | pp.CaselessKeyword("t")
+PATH = pp.CaselessKeyword("path") | pp.CaselessKeyword("p")
+SET = pp.CaselessKeyword("set") | pp.CaselessKeyword("s")
+IS = pp.CaselessKeyword("is") # For is:untagged
+UNTAGGED_KW = pp.CaselessKeyword("untagged")
+ALL_KW = pp.CaselessKeyword("all") | pp.Literal("*") # Allow '*' as alias for all
+NOT_OP = pp.CaselessKeyword("not")
+AND_OP = pp.CaselessKeyword("and")
+OR_OP = pp.CaselessKeyword("or")
+
+# Basic values
+# Allow almost anything except whitespace and parentheses as simple tag/set names
+# For paths, allow more characters including '/', '*', '.'
+tag_char = pp.Word(pp.printables, exclude_chars='():')
+path_char = pp.Word(pp.printables, exclude_chars='():') # Allow '*' and '/'
+set_char = pp.Word(pp.printables, exclude_chars='():')
+
+# Define expression components
+# Use QuotedString for paths/tags if needed, or allow unquoted simple ones
+# Unquoted value first, then maybe quoted string? Or just allow more chars?
+# Let's allow richer unquoted values first.
+# Need to be careful not to consume keywords like AND/OR as part of a tag.
+# Use `~` (NotAny) to prevent keywords from being parsed as tag names.
+value = ~AND_OP + ~OR_OP + ~NOT_OP + pp.Word(pp.printables, exclude_chars='()')
+
+# Terminals
+tag_expr = (TAG + pp.Suppress(":") + value).setParseAction(lambda t: Tag(t[1]))
+path_expr = (PATH + pp.Suppress(":") + value).setParseAction(lambda t: PathTerm(t[1])) # value allows '*' etc.
+set_expr = (SET + pp.Suppress(":") + value).setParseAction(lambda t: Set(t[1]))
+untagged_expr = (IS + pp.Suppress(":") + UNTAGGED_KW).setParseAction(lambda t: Untagged()) | UNTAGGED_KW.copy().setParseAction(lambda t: Untagged())
+all_expr = ALL_KW.copy().setParseAction(lambda t: All()) # Use copy to avoid modifying original
+
+# Implicit tag (must not be a keyword or special term)
+# Make sure it doesn't match keywords/terminals defined above
+implicit_tag_term = ~(TAG | PATH | SET | IS | UNTAGGED_KW | ALL_KW | NOT_OP | AND_OP | OR_OP | pp.Literal("(") | pp.Literal(")")) + value.copy()
+implicit_tag_expr = implicit_tag_term.copy().setParseAction(lambda t: Tag(t[0]))
+
+# Base atom (terminal expression or a parenthesized group)
+expr = pp.Forward() # Forward declaration for recursion
+atom = (
+    tag_expr | path_expr | set_expr | untagged_expr | all_expr | implicit_tag_expr
+    | pp.Suppress("(") + expr + pp.Suppress(")")
+)
+
+# Define operator precedence using infixNotation
+# Apply NOT first, then AND, then OR
+expr <<= pp.infixNotation(atom, [
+    (NOT_OP, 1, pp.opAssoc.RIGHT, lambda t: Not(t[0][1])),
+    # *** FIX: Remove .asList() after slicing ***
+    (AND_OP, 2, pp.opAssoc.LEFT, lambda t: And(t[0][0::2])), # Slice returns a list already
+    (OR_OP, 2, pp.opAssoc.LEFT, lambda t: Or(t[0][0::2])),   # Slice returns a list already
+])
+
+# Final parser
+query_parser = pp.StringStart() + expr + pp.StringEnd()
 
 
-    # --- Final Parser Setup (Keyword check, start/end anchors) ---
-    final_parser = pp.StringStart() + expr + pp.StringEnd()
-    reserved_keywords = {"AND", "OR", "NOT", "tag", "path", "set", "untagged", "all"}
-    bare_identifier_tag.addCondition(
-         lambda tokens: tokens[0].tag_name.upper() not in reserved_keywords,
-         message="Identifier is a reserved keyword"
-    )
-
-    return final_parser
-
-
-# --- Public Parse Function (Keep as before) ---
-_parser_instance = None
 def parse_query(query_string: str) -> AstNode:
-    global _parser_instance
-    if _parser_instance is None:
-        _parser_instance = build_parser()
+    """Parses the query string and returns the root AST node."""
     try:
-        result = _parser_instance.parseString(query_string, parseAll=True)
-        if result and len(result) == 1:
-             ast_root = result[0]
-             return ast_root
-        else:
-             raise pp.ParseException(query_string, msg="Could not fully parse query expression.")
+        parsed = query_parser.parseString(query_string, parseAll=True)
+        if not parsed or len(parsed) > 1:
+             # Should not happen with parseAll=True and StringEnd
+             raise ValueError(f"Parsing resulted in unexpected structure: {parsed}")
+        return parsed[0] # Result is typically wrapped in a list
     except pp.ParseException as e:
-        raise ValueError(f"Invalid query syntax near '{e.line[e.column-1:]}': {e.msg}") from e
+        # Provide more context from the exception
+        raise ValueError(f"Invalid query syntax near '{e.line[e.loc:e.loc+15].strip()}' (col {e.col}): {e.msg}") from e
     except Exception as e:
-        # Catch other potential errors during parsing or reduction
-        raise ValueError(f"Unexpected error parsing query: {e}") from e
+         # Catch other potential errors during parsing setup or action execution
+         raise ValueError(f"An unexpected error occurred during query parsing: {e}") from e
+
 

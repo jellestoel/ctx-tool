@@ -38,6 +38,7 @@ def evaluate_query_ast(
     display_path = utils.get_relative_path_for_display(file_abs_path, app_config.project_root)
     utils.debug_print(f"  Eval Start: Node={ast_node} for File='{display_path}' (Tags={file_tags})")
     node_type = type(ast_node)
+    result = False # Default to False
 
     # --- Operator Nodes ---
     if node_type is query_parser.And:
@@ -63,7 +64,7 @@ def evaluate_query_ast(
 
     # --- Terminal Nodes ---
     elif node_type is query_parser.Tag:
-        return ast_node.tag_name in file_tags
+        result = ast_node.tag_name in file_tags
     elif node_type is query_parser.PathTerm:
         # Match the pattern against the path *relative to project root* if possible
         # This matches the behavior of manifest storage/display
@@ -139,6 +140,7 @@ def resolve_files_by_query(
     # 1. Parse the query string into an AST
     try:
         ast_root = query_parser.parse_query(query_string)
+        utils.debug_print(f"Query parsed to AST: {ast_root!r}") # Debug print the parsed AST
     except ValueError as e:
         print(f"Error parsing query: {e}", file=sys.stderr)
         return [] # Return empty list on parse error
@@ -200,6 +202,11 @@ def resolve_files_by_query(
             # Catch potential errors during evaluation for a specific file
             display_path = utils.get_relative_path_for_display(abs_path, app_config.project_root)
             print(f"Warning: Error evaluating query for file '{display_path}': {e}. Skipping file.", file=sys.stderr)
+            # Optionally add traceback here in debug mode
+            if config.DEBUG_ENABLED:
+                import traceback
+                traceback.print_exc(file=sys.stderr)
+
 
     # 5. Sort and return results
     final_list = sorted(list(matching_files))
