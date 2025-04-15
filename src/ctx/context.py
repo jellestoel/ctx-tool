@@ -47,22 +47,16 @@ def evaluate_query_ast(
         evaluated_ops = [evaluate_query_ast(op, file_abs_path, file_tags, precalculated_set_memberships, app_config)
                          for op in ast_node.operands]
         result = all(evaluated_ops)
-        # --- DEBUG START ---
         utils.debug_print(f"    Eval And: Operands evaluated to {evaluated_ops} -> {result}")
-        # --- DEBUG END ---
     elif node_type is query_parser.Or:
         evaluated_ops = [evaluate_query_ast(op, file_abs_path, file_tags, precalculated_set_memberships, app_config)
                          for op in ast_node.operands]
         result = any(evaluated_ops)
-        # --- DEBUG START ---
         utils.debug_print(f"    Eval Or: Operands evaluated to {evaluated_ops} -> {result}")
-        # --- DEBUG END ---
     elif node_type is query_parser.Not:
         operand_result = evaluate_query_ast(ast_node.operand, file_abs_path, file_tags, precalculated_set_memberships, app_config)
         result = not operand_result
-        # --- DEBUG START ---
         utils.debug_print(f"    Eval Not: Operand evaluated to {operand_result} -> {result}")
-        # --- DEBUG END ---
 
     # --- Terminal Nodes ---
     elif node_type is query_parser.Tag:
@@ -71,12 +65,11 @@ def evaluate_query_ast(
         # Match the pattern against the path *relative to project root* if possible
         # This matches the behavior of manifest storage/display
         relative_path_for_match = utils.get_relative_path_for_storage(file_abs_path, app_config.project_root)
-        # Use pathlib's match method
         try:
             # fnmatch works on strings and supports more glob patterns like **
             utils.debug_print(f"    Eval PathTerm: Matching string '{str(relative_path_for_match)}' against pattern '{ast_node.pattern}' using fnmatch")
             result = fnmatch.fnmatch(str(relative_path_for_match), ast_node.pattern)
-            utils.debug_print(f"    Eval PathTerm Result: {result}")
+            utils.debug_print(f"    Eval PathTerm Result: {result}", app_config)
         except Exception as e:
              utils.debug_print(f"Error during fnmatch for pattern '{ast_node.pattern}' on path '{relative_path_for_match}': {e}", app_config)
              result = False
@@ -96,13 +89,10 @@ def evaluate_query_ast(
 
     # --- Unknown Node Type ---
     else:
+        # This should ideally not be reached if the parser and this function cover all AST nodes
+        utils.debug_print(f"  Eval Error: Unknown AST node type encountered: {node_type} for Node={ast_node!r}", app_config)
         raise TypeError(f"Unknown AST node type encountered: {node_type}")
-    # --- DEBUG START ---
-    if result is None: # Should not happen if all paths assign to result
-         utils.debug_print(f"  Eval Error: Result was not assigned for Node={ast_node}, File='{display_path}'")
-         return False # Default to False on error
-    utils.debug_print(f"  Eval End: Node={ast_node} for File='{display_path}' -> {result}")
-    # --- DEBUG END ---
+    utils.debug_print(f"  Eval End: Node={ast_node!r} for File='{display_path}' -> {result}", app_config)
     return result
 
 # --- Helper to extract set names from AST ---
@@ -167,34 +157,26 @@ def resolve_files_by_query(
             if definition is None:
                 # Handle error: Set referenced in query but not defined
                 print(f"Error: Set '{set_name}' used in query scope is not defined.", file=sys.stderr)
-                # Option 1: Fail the whole query
                 return []
-                # Option 2: Treat as empty set (continue) - Let's fail for now, it's clearer.
-                # precalculated_set_memberships[set_name] = set()
-                # print(f"Warning: Set '{set_name}' used in query scope is not defined. Treating as empty.", file=sys.stderr)
             else:
                 inc_spec, exc_spec = definition
                 utils.debug_print(f"  Pre-calculating members for set '{set_name}' (Inc='{inc_spec}', Exc='{exc_spec}')", app_config)
-                # Use the *old* filter logic (needs to be adapted or called correctly)
-                # This part relies on _apply_filter_logic working correctly with parsed specs
-                # Assuming sets._parse_set_spec and context._apply_filter_logic are compatible
                 try:
-                    # Ensure _apply_filter_logic exists and is suitable
-                    # It might need the manifest_entries and app_config too
+                    # Parse the canonical spec strings (already done by _read_sets_config, but safe to re-parse)
                     parsed_inc = sets._parse_set_spec(inc_spec)
                     parsed_exc = sets._parse_set_spec(exc_spec)
-                    # Assuming _apply_filter_logic is adapted or a similar helper exists
-                    # If _apply_filter_logic isn't suitable, you'll need a dedicated helper here
-                    set_members = context._apply_filter_logic(manifest_entries, parsed_inc, parsed_exc, app_config) # Pass app_config if needed by debug prints within
+                    set_members = _apply_filter_logic(manifest_entries, parsed_inc, parsed_exc)
+
                     precalculated_set_memberships[set_name] = set_members
                     utils.debug_print(f"  -> Found {len(set_members)} members for set '{set_name}'", app_config)
-                except AttributeError:
-                     print(f"INTERNAL ERROR: Helper function _apply_filter_logic not found or compatible in context.py. Cannot resolve set '{set_name}'.", file=sys.stderr)
-                     return []
-                except Exception as e:
-                     print(f"INTERNAL ERROR: Failed to pre-calculate set '{set_name}': {e}", file=sys.stderr)
-                     return []
 
+                except Exception as e:
+                     # Catch potential errors during filter logic itself
+                     print(f"INTERNAL ERROR: Failed to pre-calculate set '{set_name}' using filter logic: {e}", file=sys.stderr)
+                     if config.DEBUG_ENABLED:
+                        import traceback
+                        traceback.print_exc(file=sys.stderr)
+                     return [] # Fail query if set calculation fails
 
 
     # 4. Iterate through manifest files and evaluate the AST
@@ -224,21 +206,22 @@ def resolve_files_by_query(
 
 
 
-def get_set_definition(set_name: str, sets_config_path: Path) -> Optional[Tuple[str, str]]:
-    """
-    Retrieves the include and exclude specs for a given set name.
-    Returns (inc_spec, exc_spec) tuple or None if set not found.
-    """
-    utils.debug_print(f"Getting definition for set '{set_name}' from {sets_config_path}")
-    all_definitions = sets._read_sets_config(sets_config_path) # Use helper from sets module
-    definition = all_definitions.get(set_name)
-    if definition is None:
-        utils.debug_print(f"Set '{set_name}' not found in definitions.")
-    else:
-        utils.debug_print(f"Found definition for '{set_name}': Inc='{definition[0]}', Exc='{definition[1]}'")
-    return definition
+#def get_set_definition(set_name: str, sets_config_path: Path) -> Optional[Tuple[str, str]]:
+#    """
+#    Retrieves the include and exclude specs for a given set name.
+#    Returns (inc_spec, exc_spec) tuple or None if set not found.
+#    """
+#    utils.debug_print(f"Getting definition for set '{set_name}' from {sets_config_path}")
+#    all_definitions = sets._read_sets_config(sets_config_path) # Use helper from sets module
+#    definition = all_definitions.get(set_name)
+#    if definition is None:
+#        utils.debug_print(f"Set '{set_name}' not found in definitions.")
+#    else:
+#        utils.debug_print(f"Found definition for '{set_name}': Inc='{definition[0]}', Exc='{definition[1]}'")
+#    return definition
 
 
+# --- Old resolve_context_files (Marked for removal / deprecated) ---
 def resolve_context_files(
     app_config: AppConfig,
     set_name: Optional[str] = None,
@@ -260,8 +243,8 @@ def resolve_context_files(
         A sorted list of absolute Path objects matching the criteria.
         Returns an empty list if criteria match nothing or on error.
     """
-    # Update debug print
-    utils.debug_print(f"Resolving context files: set='{set_name}', inc_specs='{include_specs}', exc='{exclude_spec}'")
+    utils.debug_print(f"DEPRECATED function resolve_context_files called: set='{set_name}', inc_specs='{include_specs}', exc='{exclude_spec}'")
+    print("Warning: resolve_context_files is deprecated. Use query-based resolution.", file=sys.stderr)
 
     # Read the manifest entries once
     manifest_entries = manifest._read_manifest(app_config.manifest_path, app_config.project_root)
@@ -275,8 +258,10 @@ def resolve_context_files(
 
     # --- Logic Branch: Set Name or Ad-hoc Filters ---
     if set_name:
-        target_description = f"set '{set_name}'"
-        definition = get_set_definition(set_name, app_config.sets_config_path)
+        # --- Using a named set ---
+        target_description = f"set '{set_name}' (Deprecated Call)"
+        all_definitions = sets._read_sets_config(app_config.sets_config_path) # Read all sets
+        definition = all_definitions.get(set_name) # Find the specific set
         if definition is None:
             print(f"Error: Set '{set_name}' not defined in {app_config.sets_config_path.name}.", file=sys.stderr)
             # TODO: List available sets?
@@ -284,17 +269,20 @@ def resolve_context_files(
         inc_spec_from_set, exc_spec_from_set = definition
         utils.debug_print(f"Using definition from {target_description}: Inc='{inc_spec_from_set}', Exc='{exc_spec_from_set}'")
 
+        # Parse the single include/exclude pair from the set definition
+        inc_spec_parsed = sets._parse_set_spec(inc_spec_from_set)
+        exc_spec_parsed = sets._parse_set_spec(exc_spec_from_set)
 
         # Process this single include/exclude pair
         resolved_for_set = _apply_filter_logic(
             manifest_entries,
-            inc_spec_from_set,
-            exc_spec_from_set # Use exclude spec from set definition
+            inc_spec_parsed,
+            exc_spec_parsed
         )
         final_combined_files.update(resolved_for_set)
 
-    # CHANGE: Handle list of include_specs
     elif include_specs:
+        # --- Using ad-hoc include/exclude specs ---
         inc_desc = " OR ".join([f"'{s}'" for s in include_specs])
         target_description = f"ad-hoc filters (Inc={inc_desc}, Exc='{exclude_spec}')"
         utils.debug_print(f"Using {target_description}")
@@ -318,7 +306,7 @@ def resolve_context_files(
              utils.debug_print(f"  Result size after filter #{i+1}: {len(final_combined_files)}")
 
     else:
-        # This case should be prevented by CLI validation (need either set_name or include_spec)
+        # This case should ideally be prevented by CLI validation
         print("Error: Cannot resolve files without a set name or include specification.", file=sys.stderr)
         return []
 
@@ -344,15 +332,15 @@ def _apply_filter_logic(
     Returns:
         A set of absolute Path objects matching the criteria for this pair.
     """
-    utils.debug_print(f"    Applying filter pair: Inc='{parsed_include_spec}', Exc='{parsed_exclude_spec}'")
+    utils.debug_print(f"    Applying filter pair (Old Logic): Inc='{parsed_include_spec}', Exc='{parsed_exclude_spec}'")
     filtered_files: Set[Path] = set()
 
     # 1. Deconstruct include spec (already parsed)
     include_all = (parsed_include_spec == '+*')
     include_untagged_only = (parsed_include_spec == '+')
     include_tags = set()
-    if not include_all and not include_untagged_only and parsed_include_spec.startswith('+'):
-        # Assumes format "+ tag1 tag2" or just "+"
+    # Check if spec starts with '+' and has content after it
+    if parsed_include_spec.startswith('+') and len(parsed_include_spec) > 1 and not include_all and not include_untagged_only:
         tag_part = parsed_include_spec[1:].strip()
         if tag_part:
             include_tags = utils.parse_tags(tag_part) # Re-parse tags from canonical string
@@ -361,7 +349,8 @@ def _apply_filter_logic(
     exclude_all = (parsed_exclude_spec == '-*')
     exclude_untagged_only = (parsed_exclude_spec == '-')
     exclude_tags = set()
-    if not exclude_all and not exclude_untagged_only and parsed_exclude_spec.startswith('-'):
+    # Check if spec starts with '-' and has content after it
+    if parsed_exclude_spec.startswith('-') and len(parsed_exclude_spec) > 1 and not exclude_all and not exclude_untagged_only:
         tag_part = parsed_exclude_spec[1:].strip()
         if tag_part:
              exclude_tags = utils.parse_tags(tag_part)
@@ -388,7 +377,6 @@ def _apply_filter_logic(
                 include_this = True
         # Handle case where include_spec is empty string "" -> nothing matches by default
         # This check might need refinement based on how "" is handled overall.
-        # If parsed_include_spec is "", include_all/untagged/tags will all be false.
         elif not parsed_include_spec:
              include_this = False
 
@@ -410,6 +398,8 @@ def _apply_filter_logic(
 
     utils.debug_print(f"    Filter pair resulted in {len(filtered_files)} files.")
     return filtered_files
+
+# --- CLI Command Implementations using New Query Logic ---
 
 def cmd_list_files(args: argparse.Namespace, app_config: AppConfig):
     """Handles the 'list files' command using scope query."""
