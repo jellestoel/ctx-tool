@@ -1,28 +1,30 @@
+
 # src/ctx/query_parser.py
-from dataclasses import dataclass, field
-from typing import List, Union, Type, Optional
 import pyparsing as pp
+from typing import Union, List, Type
+from dataclasses import dataclass, field
 
 # --- AST Node Definitions ---
-
+# (Keep existing: AstNode, Tag, PathTerm, Set, Untagged, All, Not, And, Or)
+# Ensure they have __eq__ and __repr__ defined
+@dataclass
 class AstNode:
-    """Base class for all AST nodes."""
     pass
 
 @dataclass
 class Tag(AstNode):
     tag_name: str
-    def __repr__(self): return f"Tag({self.tag_name!r})" # Changed repr slightly
+    def __repr__(self): return f"Tag('{self.tag_name}')"
 
 @dataclass
 class PathTerm(AstNode):
     pattern: str
-    def __repr__(self): return f"PathTerm({self.pattern!r})"
+    def __repr__(self): return f"PathTerm('{self.pattern}')"
 
 @dataclass
 class Set(AstNode):
     set_name: str
-    def __repr__(self): return f"Set({self.set_name!r})"
+    def __repr__(self): return f"Set('{self.set_name}')"
 
 @dataclass
 class Untagged(AstNode):
@@ -40,87 +42,119 @@ class Not(AstNode):
 @dataclass
 class And(AstNode):
     operands: List[AstNode] = field(default_factory=list)
+    # Ensure consistent order for comparison in tests if needed
+    def __post_init__(self): self.operands.sort(key=repr)
     def __repr__(self): return f"And({self.operands!r})"
 
 @dataclass
 class Or(AstNode):
     operands: List[AstNode] = field(default_factory=list)
+    # Ensure consistent order for comparison in tests if needed
+    def __post_init__(self): self.operands.sort(key=repr)
     def __repr__(self): return f"Or({self.operands!r})"
 
+# --- Simplified Parser Definition (Requires Explicit AND) ---
 
-# --- PyParsing Grammar Definition ---
-
-# Keywords (case-insensitive)
-TAG = pp.CaselessKeyword("tag") | pp.CaselessKeyword("t")
-PATH = pp.CaselessKeyword("path") | pp.CaselessKeyword("p")
-SET = pp.CaselessKeyword("set") | pp.CaselessKeyword("s")
-IS = pp.CaselessKeyword("is") # For is:untagged
+# Keywords and Operators (case insensitive)
+AND, OR, NOT_OP = map(pp.CaselessKeyword, "AND OR NOT".split())
+TAG, PATH, SET = map(pp.CaselessKeyword, "tag path set".split())
 UNTAGGED_KW = pp.CaselessKeyword("untagged")
-ALL_KW = pp.CaselessKeyword("all") | pp.Literal("*") # Allow '*' as alias for all
-NOT_OP = pp.CaselessKeyword("not")
-AND_OP = pp.CaselessKeyword("and")
-OR_OP = pp.CaselessKeyword("or")
+ALL_KW = pp.CaselessKeyword("all")
+STAR = pp.Literal("*")
 
 # Basic values
-# Allow almost anything except whitespace and parentheses as simple tag/set names
-# For paths, allow more characters including '/', '*', '.'
-tag_char = pp.Word(pp.printables, exclude_chars='():')
-path_char = pp.Word(pp.printables, exclude_chars='():') # Allow '*' and '/'
-set_char = pp.Word(pp.printables, exclude_chars='():')
+identifier = pp.Word(pp.alphas + "_-.", pp.alphanums + "_-.") # For tags/sets
+# Allow most chars in unquoted paths except whitespace, parens, operators
+path_safe_chars = pp.alphanums + "_-.*/?[]!"
+path_unquoted_value = pp.Word(path_safe_chars)
+path_value = pp.quotedString.copy().setParseAction(pp.removeQuotes) | path_unquoted_value
 
-# Define expression components
-# Use QuotedString for paths/tags if needed, or allow unquoted simple ones
-# Unquoted value first, then maybe quoted string? Or just allow more chars?
-# Let's allow richer unquoted values first.
-# Need to be careful not to consume keywords like AND/OR as part of a tag.
-# Use `~` (NotAny) to prevent keywords from being parsed as tag names.
-value = ~AND_OP + ~OR_OP + ~NOT_OP + pp.Word(pp.printables, exclude_chars='()')
+# --- Terminal Node Definitions ---
+# Use setParseAction to directly create AST nodes
 
-# Terminals
-tag_expr = (TAG + pp.Suppress(":") + value).setParseAction(lambda t: Tag(t[1]))
-path_expr = (PATH + pp.Suppress(":") + value).setParseAction(lambda t: PathTerm(t[1])) # value allows '*' etc.
-set_expr = (SET + pp.Suppress(":") + value).setParseAction(lambda t: Set(t[1]))
-untagged_expr = (IS + pp.Suppress(":") + UNTAGGED_KW).setParseAction(lambda t: Untagged()) | UNTAGGED_KW.copy().setParseAction(lambda t: Untagged())
-all_expr = ALL_KW.copy().setParseAction(lambda t: All()) # Use copy to avoid modifying original
+tag_term = pp.Group(pp.Optional(TAG + ":") + identifier)\
+    .setParseAction(lambda t: Tag(t[0][-1]))
 
-# Implicit tag (must not be a keyword or special term)
-# Make sure it doesn't match keywords/terminals defined above
-implicit_tag_term = ~(TAG | PATH | SET | IS | UNTAGGED_KW | ALL_KW | NOT_OP | AND_OP | OR_OP | pp.Literal("(") | pp.Literal(")")) + value.copy()
-implicit_tag_expr = implicit_tag_term.copy().setParseAction(lambda t: Tag(t[0]))
+path_term = pp.Group(PATH + ":" + path_value)\
+    .setParseAction(lambda t: PathTerm(t[0][-1]))
 
-# Base atom (terminal expression or a parenthesized group)
-expr = pp.Forward() # Forward declaration for recursion
-atom = (
-    tag_expr | path_expr | set_expr | untagged_expr | all_expr | implicit_tag_expr
-    | pp.Suppress("(") + expr + pp.Suppress(")")
+set_term = pp.Group(SET + ":" + identifier)\
+    .setParseAction(lambda t: Set(t[0][-1]))
+
+untagged_term = UNTAGGED_KW.copy().setParseAction(lambda: Untagged())
+all_term = (ALL_KW | STAR).copy().setParseAction(lambda: All())
+
+# Bare word defaults to tag, must not be a reserved keyword
+reserved_keywords = AND | OR | NOT_OP | TAG | PATH | SET | UNTAGGED_KW | ALL_KW | STAR 
+
+bare_word_term = ~reserved_keywords + identifier.copy().setParseAction(Tag)
+
+
+# Base term (order matters for parsing ambiguity)
+base_term = (
+    untagged_term |   # Specific keywords first
+    all_term |
+    path_term |       # Then terms with prefixes
+    set_term |
+    tag_term |
+    bare_word_term    # General bare word last
 )
 
-# Define operator precedence using infixNotation
-# Apply NOT first, then AND, then OR
-expr <<= pp.infixNotation(atom, [
-    (NOT_OP, 1, pp.opAssoc.RIGHT, lambda t: Not(t[0][1])),
-    # *** FIX: Remove .asList() after slicing ***
-    (AND_OP, 2, pp.opAssoc.LEFT, lambda t: And(t[0][0::2])), # Slice returns a list already
-    (OR_OP, 2, pp.opAssoc.LEFT, lambda t: Or(t[0][0::2])),   # Slice returns a list already
-])
+# --- Define Expression using infixNotation ---
+# Use Forward for recursive definition (for parentheses)
+query_expr = pp.Forward()
 
-# Final parser
-query_parser = pp.StringStart() + expr + pp.StringEnd()
+# Define how to handle binary operators (AND, OR)
+# Input 't' is a ParseResults object from infixNotation, e.g., [operand1, op, operand2, op, operand3]
+def build_binary_op(node_type: Type[Union[And, Or]]):
+    def _builder(t):
+        # t[0] contains the flat list [operand1, op, operand2, op, operand3, ...]
+        operands = t[0][0::2] # Extract operands (already parsed AST nodes)
+        # FIX: operands is already a list, no need for asList()
+        return node_type(operands=list(operands)) # Pass the list directly (wrap in list() for safety?)
+    return _builder
 
 
+# Parenthesized expression
+parenthesized_expr = pp.Suppress("(") + query_expr + pp.Suppress(")")
+
+# Atom (basic building block for infixNotation)
+atom = base_term | parenthesized_expr
+
+# Define the operator precedence and parse actions
+query_expr <<= pp.infixNotation(
+    atom,
+    [
+        # Level 1: NOT (Right associative)
+        (NOT_OP, 1, pp.opAssoc.RIGHT, lambda t: Not(operand=t[0][1])), # t[0] = [NOT, operand]
+        # Level 2: AND (Left associative) - EXPLICIT AND ONLY
+        (AND, 2, pp.opAssoc.LEFT, build_binary_op(And)),
+        # Level 3: OR (Left associative)
+        (OR, 2, pp.opAssoc.LEFT, build_binary_op(Or)),
+    ]
+)
+
+# Final parser structure
+final_parser = pp.StringStart() + query_expr + pp.StringEnd()
+
+# --- Main Parsing Function ---
 def parse_query(query_string: str) -> AstNode:
     """Parses the query string and returns the root AST node."""
     try:
-        parsed = query_parser.parseString(query_string, parseAll=True)
-        if not parsed or len(parsed) > 1:
-             # Should not happen with parseAll=True and StringEnd
-             raise ValueError(f"Parsing resulted in unexpected structure: {parsed}")
-        return parsed[0] # Result is typically wrapped in a list
+        parsed = final_parser.parseString(query_string, parseAll=True)
+        # The result of parseString is a ParseResults object; get the single root node
+        if not parsed or len(parsed) != 1:
+            raise ValueError(f"Parsing resulted in unexpected structure: {parsed}")
+        return parsed[0]
     except pp.ParseException as e:
-        # Provide more context from the exception
-        raise ValueError(f"Invalid query syntax near '{e.line[e.loc:e.loc+15].strip()}' (col {e.col}): {e.msg}") from e
+        error_context = ""
+        if hasattr(e, 'line') and isinstance(e.line, str):
+            # Show context around the error location
+            start = max(0, e.loc - 10)
+            end = min(len(e.line), e.loc + 10)
+            error_context = f"...{e.line[start:e.loc]}>>>{e.line[e.loc:end]}..."
+
+        raise ValueError(f"Invalid query syntax at column {e.col}: {e.msg}. Context: '{error_context}'") from e
     except Exception as e:
-         # Catch other potential errors during parsing setup or action execution
-         raise ValueError(f"An unexpected error occurred during query parsing: {e}") from e
-
-
+        # Catch other potential errors during parsing/AST building
+        raise ValueError(f"Error building query AST: {e}") from e

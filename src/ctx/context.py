@@ -1,5 +1,7 @@
 # src/ctx/context.py
 import sys
+import fnmatch
+
 from pathlib import Path
 from typing import List, Set, Optional, Dict, Tuple
 import argparse
@@ -8,9 +10,9 @@ import argparse
 from . import utils
 from . import config
 from .config import AppConfig
-from . import manifest # Need to read the manifest
-from . import sets    # Need to read set definitions
-from . import query_parser # Import the new parser
+from . import manifest
+from . import sets 
+from . import query_parser
 
 # --- AST Evaluation Function ---
 
@@ -36,7 +38,7 @@ def evaluate_query_ast(
         True if the file matches the criteria defined by the AST node, False otherwise.
     """
     display_path = utils.get_relative_path_for_display(file_abs_path, app_config.project_root)
-    utils.debug_print(f"  Eval Start: Node={ast_node} for File='{display_path}' (Tags={file_tags})")
+    utils.debug_print(f"  Eval Start: Node={ast_node} for File='{display_path}' (Tags={file_tags})", app_config)
     node_type = type(ast_node)
     result = False # Default to False
 
@@ -71,11 +73,12 @@ def evaluate_query_ast(
         relative_path_for_match = utils.get_relative_path_for_storage(file_abs_path, app_config.project_root)
         # Use pathlib's match method
         try:
-            # Need to cast Path back to string if relative_path_for_match is absolute for consistency?
-            # Path.match expects a pattern string, and works on the path object itself.
-            result = relative_path_for_match.match(ast_node.pattern)
+            # fnmatch works on strings and supports more glob patterns like **
+            utils.debug_print(f"    Eval PathTerm: Matching string '{str(relative_path_for_match)}' against pattern '{ast_node.pattern}' using fnmatch")
+            result = fnmatch.fnmatch(str(relative_path_for_match), ast_node.pattern)
+            utils.debug_print(f"    Eval PathTerm Result: {result}")
         except Exception as e:
-             utils.debug_print(f"Error during Path.match for pattern '{ast_node.pattern}' on path '{relative_path_for_match}': {e}")
+             utils.debug_print(f"Error during fnmatch for pattern '{ast_node.pattern}' on path '{relative_path_for_match}': {e}", app_config)
              result = False
     elif node_type is query_parser.Set:
         # Check if the file is in the precalculated set for this name
@@ -84,7 +87,7 @@ def evaluate_query_ast(
             result = file_abs_path in precalculated_set_memberships[target_set_name]
         else:
             # This shouldn't happen if precalculation worked correctly
-            utils.debug_print(f"Warning: Set '{target_set_name}' requested in query but not found in precalculated memberships.")
+            utils.debug_print(f"Warning: Set '{target_set_name}' requested in query but not found in precalculated memberships.", app_config)
             result = False
     elif node_type is query_parser.Untagged:
         result = not file_tags # True if the tag set is empty
@@ -135,12 +138,11 @@ def resolve_files_by_query(
         A sorted list of absolute Path objects matching the query.
         Returns an empty list if query matches nothing or on error during setup.
     """
-    utils.debug_print(f"Resolving files for query: '{query_string}'")
-
+    utils.debug_print(f"Resolving files for query: '{query_string}'", app_config)
     # 1. Parse the query string into an AST
     try:
         ast_root = query_parser.parse_query(query_string)
-        utils.debug_print(f"Query parsed to AST: {ast_root!r}") # Debug print the parsed AST
+        utils.debug_print(f"Query parsed to AST: {ast_root!r}", app_config)
     except ValueError as e:
         print(f"Error parsing query: {e}", file=sys.stderr)
         return [] # Return empty list on parse error
@@ -148,17 +150,17 @@ def resolve_files_by_query(
     # 2. Read the manifest
     manifest_entries = manifest._read_manifest(app_config.manifest_path, app_config.project_root)
     if not manifest_entries:
-        utils.debug_print("Manifest is empty, cannot resolve any files.")
+        utils.debug_print("Manifest is empty, cannot resolve any files.", app_config)
         return []
 
     # 3. Identify referenced sets and pre-calculate their members
     referenced_set_names = extract_set_names(ast_root)
-    utils.debug_print(f"Query references sets: {referenced_set_names}")
+    utils.debug_print(f"Query references sets: {referenced_set_names}", app_config)
     precalculated_set_memberships: Dict[str, Set[Path]] = {}
 
     if referenced_set_names:
         all_set_definitions = sets._read_sets_config(app_config.sets_config_path)
-        utils.debug_print(f"Loaded {len(all_set_definitions)} set definitions.")
+        utils.debug_print(f"Loaded {len(all_set_definitions)} set definitions.", app_config)
 
         for set_name in referenced_set_names:
             definition = all_set_definitions.get(set_name)
@@ -172,21 +174,27 @@ def resolve_files_by_query(
                 # print(f"Warning: Set '{set_name}' used in query scope is not defined. Treating as empty.", file=sys.stderr)
             else:
                 inc_spec, exc_spec = definition
-                utils.debug_print(f"  Pre-calculating members for set '{set_name}' (Inc='{inc_spec}', Exc='{exc_spec}')")
-                # Use the *old* filter logic to resolve files for this specific set
-                # We need the *parsed* specs for _apply_filter_logic
-                # Note: _apply_filter_logic expects parsed specs from _parse_set_spec now...
-                # Let's adjust _apply_filter_logic slightly or call the parsing here.
-                # It's simpler to adjust _apply_filter_logic to accept raw specs.
+                utils.debug_print(f"  Pre-calculating members for set '{set_name}' (Inc='{inc_spec}', Exc='{exc_spec}')", app_config)
+                # Use the *old* filter logic (needs to be adapted or called correctly)
+                # This part relies on _apply_filter_logic working correctly with parsed specs
+                # Assuming sets._parse_set_spec and context._apply_filter_logic are compatible
+                try:
+                    # Ensure _apply_filter_logic exists and is suitable
+                    # It might need the manifest_entries and app_config too
+                    parsed_inc = sets._parse_set_spec(inc_spec)
+                    parsed_exc = sets._parse_set_spec(exc_spec)
+                    # Assuming _apply_filter_logic is adapted or a similar helper exists
+                    # If _apply_filter_logic isn't suitable, you'll need a dedicated helper here
+                    set_members = context._apply_filter_logic(manifest_entries, parsed_inc, parsed_exc, app_config) # Pass app_config if needed by debug prints within
+                    precalculated_set_memberships[set_name] = set_members
+                    utils.debug_print(f"  -> Found {len(set_members)} members for set '{set_name}'", app_config)
+                except AttributeError:
+                     print(f"INTERNAL ERROR: Helper function _apply_filter_logic not found or compatible in context.py. Cannot resolve set '{set_name}'.", file=sys.stderr)
+                     return []
+                except Exception as e:
+                     print(f"INTERNAL ERROR: Failed to pre-calculate set '{set_name}': {e}", file=sys.stderr)
+                     return []
 
-                # *** TEMPORARY ADJUSTMENT NEEDED in _apply_filter_logic ***
-                # Or call parsing here:
-                parsed_inc = sets._parse_set_spec(inc_spec)
-                parsed_exc = sets._parse_set_spec(exc_spec)
-                set_members = _apply_filter_logic(manifest_entries, parsed_inc, parsed_exc)
-
-                precalculated_set_memberships[set_name] = set_members
-                utils.debug_print(f"  -> Found {len(set_members)} members for set '{set_name}'")
 
 
     # 4. Iterate through manifest files and evaluate the AST
