@@ -14,36 +14,22 @@ from . import context
 # --- Command Implementations ---
 
 def cmd_show(args: argparse.Namespace, app_config: AppConfig):
-    """Handles the 'show' command."""
+    """Handles the 'show' command using scope query."""
     utils.debug_print(f"Running cmd_show with args: {args}")
 
-    # 1. Resolve the files based on set or filters
-    set_name = getattr(args, 'set_name', None)
-    include_spec = getattr(args, 'include_spec', None)
-    exclude_spec = getattr(args, 'exclude_spec', None)
-
-    resolved_files = context.resolve_context_files(
+    # 1. Resolve the files based on the scope query
+    # Use the new function from context module
+    resolved_files = context.resolve_files_by_query(
         app_config,
-        set_name=set_name,
-        include_spec=include_spec,
-        exclude_spec=exclude_spec
+        args.scope # Pass the query string
     )
 
     # Determine target description for header
-    target_description = ""
-    if set_name:
-        target_description = f"Set '{set_name}'"
-    elif include_spec:
-        target_description = f"Filters (Inc='{include_spec}'"
-        if exclude_spec:
-            target_description += f", Exc='{exclude_spec}'"
-        target_description += ")"
-    else: # Should not be reached
-        target_description = "Invalid Target"
+    target_description = f"Scope Query '{args.scope}'" # Use the scope query string
 
     if not resolved_files:
         print(f"--- Context from {target_description} ---", file=sys.stdout) # Use stdout
-        print("(No files match the specified criteria)", file=sys.stdout)
+        print("(No files match the specified scope query)", file=sys.stdout)
         print("-----------------------------------------", file=sys.stdout)
         return
 
@@ -54,47 +40,35 @@ def cmd_show(args: argparse.Namespace, app_config: AppConfig):
     # 3. Print the output
     print(f"--- Context from {target_description} ---", file=sys.stdout)
     if skipped_count > 0:
+         # Output skip count to stderr to avoid polluting context buffer on stdout
          print(f"({included_count} files included, {skipped_count} skipped due to errors)", file=sys.stderr)
 
     if not buffer_content.strip() and included_count > 0:
          print("(Resulting buffer is empty, likely due to empty files)", file=sys.stdout)
-    elif not buffer_content.strip():
-        print("(No content generated)", file=sys.stdout) # Should be caught earlier?
+    elif not buffer_content.strip() and included_count == 0: # Check included_count too
+        # This might be redundant if resolved_files check already happened
+        print("(No content generated)", file=sys.stdout)
     else:
         # Print buffer content directly to stdout
         print(buffer_content, end='', file=sys.stdout) # Use end='' to avoid extra newline
 
-    print("-----------------------------------------", file=sys.stdout)
+    # Print final separator to stdout
+    print("\n-----------------------------------------", file=sys.stdout)
 
 
 def cmd_copy(args: argparse.Namespace, app_config: AppConfig):
-    """Handles the 'copy' command."""
+    """Handles the 'copy' command using scope query."""
     utils.debug_print(f"Running cmd_copy with args: {args}")
 
-    # 1. Resolve the files based on set or filters
-    set_name = getattr(args, 'set_name', None)
-    include_spec = getattr(args, 'include_spec', None)
-    exclude_spec = getattr(args, 'exclude_spec', None)
-
-    resolved_files = context.resolve_context_files(
+    # 1. Resolve the files based on the scope query
+    # Use the new function from context module
+    resolved_files = context.resolve_files_by_query(
         app_config,
-        set_name=set_name,
-        include_spec=include_spec,
-        exclude_spec=exclude_spec
+        args.scope # Pass the query string
     )
 
     # Determine target description for messages
-    target_description = ""
-    if set_name:
-        target_description = f"set '{set_name}'"
-    elif include_spec:
-        target_description = f"filters (Inc='{include_spec}'"
-        if exclude_spec:
-            target_description += f", Exc='{exclude_spec}'"
-        target_description += ")"
-    else: # Should not be reached
-        target_description = "Invalid Target"
-
+    target_description = f"scope query '{args.scope}'" # Use the scope query string
 
     if not resolved_files:
         print(f"No files match criteria for {target_description}. Nothing copied.", file=sys.stderr)
@@ -108,7 +82,8 @@ def cmd_copy(args: argparse.Namespace, app_config: AppConfig):
          print(f"Warning: {skipped_count} file(s) were skipped due to errors.", file=sys.stderr)
 
     if included_count == 0:
-        print(f"No files could be included in the buffer. Nothing copied.", file=sys.stderr)
+        # This condition might occur if resolved_files were found but all failed during build_buffer_content
+        print(f"No files could be included in the buffer (all skipped?). Nothing copied.", file=sys.stderr)
         return
 
     if not buffer_content.strip():
@@ -119,7 +94,9 @@ def cmd_copy(args: argparse.Namespace, app_config: AppConfig):
     success, message = utils.copy_to_clipboard(buffer_content)
 
     if success:
-        line_count = buffer_content.count('\n') + 1 # Approx lines
+        line_count = buffer_content.count('\n') # More accurate line count
+        if buffer_content and not buffer_content.endswith('\n'):
+             line_count += 1
         char_count = len(buffer_content)
         # Print success message to stderr so stdout isn't polluted if piping
         print(f"Context buffer for {target_description} ({line_count} lines, {char_count} chars) copied successfully.", file=sys.stderr)
@@ -128,11 +105,13 @@ def cmd_copy(args: argparse.Namespace, app_config: AppConfig):
         # Print error message from copy utility to stderr
         print(message, file=sys.stderr)
         # Optionally, offer to print to stdout or save to file as fallback?
-        # print("\nBuffer content:\n---\n", buffer_content, "\n---", file=sys.stderr) # Maybe too verbose
-        print(f"Buffer content is available in: {app_config.temp_buffer_path}", file=sys.stderr)
         # Ensure buffer is written to temp file in case copy fails
         try:
-            app_config.temp_buffer_path.write_text(buffer_content, encoding='utf-8')
+            # Use a try-except block for writing the temp file
+            temp_path = app_config.temp_buffer_path
+            temp_path.parent.mkdir(parents=True, exist_ok=True) # Ensure .ctx exists
+            temp_path.write_text(buffer_content, encoding='utf-8')
+            print(f"Buffer content saved to: {temp_path}", file=sys.stderr)
         except Exception as e:
             print(f"Additionally, failed to write buffer to temp file {app_config.temp_buffer_path}: {e}", file=sys.stderr)
 
@@ -164,6 +143,7 @@ def build_buffer_content(
         display_path = utils.get_relative_path_for_display(abs_filepath, app_config.project_root)
         try:
             if not abs_filepath.is_file():
+                # Check existence *after* is_file fails to give specific messages
                 if not abs_filepath.exists():
                     print(f"Warning: Skipping missing file during buffer build: {display_path}", file=sys.stderr)
                 else: # Exists but isn't a file
@@ -172,7 +152,6 @@ def build_buffer_content(
                 continue # Skip to the next file
 
             # Read file content
-            # TODO: Add encoding detection or option? Defaulting to utf-8.
             content = abs_filepath.read_text(encoding='utf-8')
 
             # Add formatted content to buffer
@@ -199,11 +178,12 @@ def build_buffer_content(
             skipped_count += 1
 
     final_buffer_content = "\n".join(buffer_lines)
+    # Strip potentially multiple trailing newlines added by the loop/join,
+    # but keep a single trailing newline if content exists.
+    if final_buffer_content:
+        final_buffer_content = final_buffer_content.rstrip() + "\n"
+    else:
+         final_buffer_content = ""
     utils.debug_print(f"Buffer build complete. Included: {built_count}, Skipped: {skipped_count}")
-    # Optionally write to temp file for debugging or other purposes
-    # try:
-    #     app_config.temp_buffer_path.write_text(final_buffer_content, encoding='utf-8')
-    # except Exception as e:
-    #     utils.debug_print(f"Warning: Failed to write debug temp buffer: {e}")
 
     return final_buffer_content, built_count, skipped_count

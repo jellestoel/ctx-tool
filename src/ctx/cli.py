@@ -87,7 +87,7 @@ def setup_parser(app_config=None) -> argparse.ArgumentParser:
     # set define
     parser_set_define = set_subparsers.add_parser("define", help="Define or update a named context set based on include/exclude rules.")
     parser_set_define.add_argument("name", help="Name of the context set.")
-    parser_set_define.add_argument("--include", "--inc", dest="include_spec", metavar="SPEC", help="Include rules: Tags ('+t1 t2', default), all ('+*'), untagged ('+').")
+    parser_set_define.add_argument("--include", "--inc", dest="include_specs", metavar="SPEC", help="Include rules: Tags ('+t1 t2', default), all ('+*'), untagged ('+').")
     parser_set_define.add_argument("--exclude", "--exc", dest="exclude_spec", metavar="SPEC", help="Exclude rules: Tags ('-t1 t2'), all ('-*'), untagged ('-').")
     parser_set_define.set_defaults(func=sets.cmd_set_define)
     # set remove
@@ -104,59 +104,40 @@ def setup_parser(app_config=None) -> argparse.ArgumentParser:
 
     parser_list_files = list_subparsers.add_parser(
         "files",
-        help="List files matching a set definition or ad-hoc filters."
+        help="List files matching a scope query expression." # Updated help
     )
     parser_list_files.add_argument(
-        "set_name", nargs='?', default=None, # Optional positional
-        help="Name of the defined set whose files to list."
-    )
-    parser_list_files.add_argument(
-        "--include", "--inc", dest="include_spec", metavar="SPEC",
-        help="Include rules (e.g., '+t1 t2', '+*', '+'). Use if set_name is omitted."
-    )
-    parser_list_files.add_argument(
-        "--exclude", "--exc", dest="exclude_spec", metavar="SPEC",
-        help="Exclude rules (e.g., '-t1 t2', '-*', '-'). Can be used with --include."
+        "--scope", "-s",
+        required=True,
+        metavar='"QUERY"',
+        help="Query expression to select files (e.g., 'tag:backend AND NOT path:tests/**'). See docs for syntax."
     )
     parser_list_files.set_defaults(func=context.cmd_list_files) 
-    # Link to function later: parser_list_files.set_defaults(func=...)
 
     # list tags
     parser_list_tags = list_subparsers.add_parser("tags", help="List all unique tags used across all files in the manifest.")
     parser_list_tags.set_defaults(func=manifest.cmd_list_tags) # Link to manifest.cmd_list_tags
 
 
-    # --- Show Command --- -> Simplified definition
-    parser_show = subparsers.add_parser("show", aliases=["view", "cat"], help="Concatenate and display content for files matching a set or filters.")
+    # --- Show Command ---
+    parser_show = subparsers.add_parser("show", aliases=["view", "cat"], help="Concatenate and display content for files matching a scope query.") # Updated help
     parser_show.add_argument(
-        "set_name", nargs='?', default=None,
-        help="Name of the defined set to show."
+        "--scope", "-s",
+        required=True,
+        metavar='"QUERY"',
+        help="Query expression to select files (e.g., 'tag:backend AND NOT path:tests/**'). See docs for syntax."
     )
-    parser_show.add_argument(
-        "--include", "--inc", dest="include_spec", metavar="SPEC",
-        help="Include rules (e.g., '+t1 t2', '+*', '+'). Use if set_name is omitted."
-    )
-    parser_show.add_argument(
-        "--exclude", "--exc", dest="exclude_spec", metavar="SPEC",
-        help="Exclude rules (e.g., '-t1 t2', '-*', '-'). Can be used with --include."
-    )
-    parser_show.set_defaults(func=buffer.cmd_show) # Link to buffer.cmd_show
+    parser_show.set_defaults(func=buffer.cmd_show)
 
     # --- Copy Command --- -> Simplified definition
     parser_copy = subparsers.add_parser("copy", aliases=["pbcopy", "clip"], help="Copy content for files matching a set or filters to clipboard.")
     parser_copy.add_argument(
-        "set_name", nargs='?', default=None,
-        help="Name of the defined set to copy."
+        "--scope", "-s",
+        required=True,
+        metavar='"QUERY"',
+        help="Query expression to select files (e.g., 'tag:backend AND NOT path:tests/**'). See docs for syntax."
     )
-    parser_copy.add_argument(
-        "--include", "--inc", dest="include_spec", metavar="SPEC",
-        help="Include rules (e.g., '+t1 t2', '+*', '+'). Use if set_name is omitted."
-    )
-    parser_copy.add_argument(
-        "--exclude", "--exc", dest="exclude_spec", metavar="SPEC",
-        help="Exclude rules (e.g., '-t1 t2', '-*', '-'). Can be used with --include."
-    )
-    parser_copy.set_defaults(func=buffer.cmd_copy) # Link to buffer.cmd_copy
+    parser_copy.set_defaults(func=buffer.cmd_copy) # Keep link, function will be updated
 
     # --- Clear Command ---
     parser_clear = subparsers.add_parser("clear", aliases=["clean", "reset"], help="Wipes manifest & sets config (prompts for confirmation).")
@@ -176,39 +157,12 @@ def parse_and_run(app_config): # Accept app_config
 
     args = parser.parse_args()
 
-    # --- Final Validation Logic ---
-    command_needs_target_validation = (
-        args.command in ["show", "copy"] or
-        (args.command == "list" and getattr(args, 'list_command', None) == "files")
-    )
-
-    if command_needs_target_validation:
-        # Get values safely
-        set_name = getattr(args, 'set_name', None)
-        include_spec = getattr(args, 'include_spec', None)
-        exclude_spec = getattr(args, 'exclude_spec', None)
-
-        # Determine subcommand string for error messages
-        subcommand_str = f" {args.list_command}" if args.command == "list" else ""
-        command_name = f"'{args.command}{subcommand_str}'"
-
-        # Condition 1: Must provide EITHER set_name OR --include
-        if set_name is None and include_spec is None:
-            parser.error(f"Command {command_name} requires either a <set_name> or the --include flag.")
-
-        # Condition 2: Cannot provide BOTH set_name AND filters
-        if set_name is not None and (include_spec is not None or exclude_spec is not None):
-             parser.error(f"Argument <set_name> ('{set_name}') cannot be used with --include or --exclude flags.")
-
-        # Condition 3: Cannot use --exclude without --include (if set_name is not used)
-        if set_name is None and exclude_spec is not None and include_spec is None:
-             parser.error("Argument --exclude cannot be used without --include when not specifying a set_name.")
 
 
     # --- Command Dispatch ---
     if hasattr(args, 'func'):
         # Call the function associated with the command
-        args.func(args, app_config) # Pass args and app_config
+        args.func(args, app_config)
     else:
         # This should not happen if all commands link a function
         parser.print_error(f"Command implementation missing for: {' '.join(sys.argv[1:])}")

@@ -5,8 +5,9 @@ from different files just to ask an LLM a question about your code? It’s
 tedious, error-prone, and you often miss crucial context.</p>
 <p><strong><code>ctx-tool</code> solves this.</strong></p>
 <p>It helps you instantly gather the <em>right</em> code and context
-from your project using simple tags and reusable recipes (“sets”), ready
-to be pasted into your favorite LLM.</p>
+from your project using tags, path patterns, powerful query expressions,
+and reusable recipes (“sets”), ready to be pasted into your favorite
+LLM.</p>
 <h2 id="the-aha-moment---a-quick-example">The “Aha!” Moment - A Quick
 Example</h2>
 <p><strong>Problem:</strong> You want to ask ChatGPT/Claude/etc. about
@@ -35,28 +36,41 @@ class="sourceCode bash"><code class="sourceCode bash"><span id="cb1-1"><a href="
 <span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest tag tests/<span class="pp">**</span> <span class="at">--tags</span> test <span class="co"># Tag tests separately</span></span>
 <span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a><span class="co"># 3. Define a reusable &quot;set&quot; for your backend API context</span></span>
-<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> set define backend_api <span class="at">--include</span><span class="op">=</span><span class="st">&#39;+api +model +schema +util&#39;</span> <span class="at">--exclude</span><span class="op">=</span><span class="st">&#39;-test&#39;</span></span></code></pre></div>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a><span class="co">#    (Set *definition* still uses simple include/exclude for convenience)</span></span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> set define backend_api <span class="at">--include</span><span class="op">=</span><span class="st">&#39;+api +model +schema +util&#39;</span> <span class="at">--exclude</span><span class="op">=</span><span class="st">&#39;-test&#39;</span></span></code></pre></div>
 <p><em>(Every time you need it)</em></p>
 <div class="sourceCode" id="cb2"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="co"># 4. Instantly copy the relevant context!</span></span>
-<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> copy backend_api</span>
-<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="co"># Ready to paste into your LLM!</span></span></code></pre></div>
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="co"># 4a. Instantly copy using the predefined set within a scope query!</span></span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> copy <span class="at">--scope</span> <span class="st">&quot;set:backend_api&quot;</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="co"># Ready to paste into your LLM!</span></span>
+<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a><span class="co"># 4b. Or, use a direct query without a predefined set:</span></span>
+<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> copy <span class="at">--scope</span> <span class="st">&quot;(tag:api OR tag:model OR tag:schema OR tag:util) AND NOT tag:test&quot;</span></span>
+<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a><span class="co"># Also ready to paste!</span></span>
+<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a><span class="co"># 4c. Combine tags and paths:</span></span>
+<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> copy <span class="at">--scope</span> <span class="st">&quot;tag:backend AND NOT path:tests/**&quot;</span></span></code></pre></div>
 <p><strong>Result:</strong> Faster, consistent, less error-prone context
-gathering. You define it once, use it forever.</p>
+gathering. Use powerful queries directly or reference reusable sets
+defined once.</p>
 <h2 id="why-use-ctx-tool">Why Use <code>ctx-tool</code>?</h2>
 <ul>
 <li><strong>Save Time:</strong> No more manual searching and
 copying.</li>
 <li><strong>Reduce Errors:</strong> Consistently grab the right files,
 avoid missing context or including irrelevant code.</li>
-<li><strong>Reusable Context:</strong> Define common contexts (like
-“backend”, “frontend”, “feature-X”) once and reuse them.</li>
+<li><strong>Powerful Selection:</strong> Use tags, path patterns,
+boolean logic (<code>AND</code>, <code>OR</code>, <code>NOT</code>), and
+parentheses for precise file selection.</li>
+<li><strong>Reusable Context:</strong> Define common contexts as “sets”
+(using simple rules) and reference them in your queries
+(<code>set:name</code>).</li>
 <li><strong><code>.gitignore</code> Aware:</strong> Automatically skips
-ignored files by default when adding.</li>
+ignored files by default when adding via <code>manifest add</code>.</li>
 <li><strong>LLM Friendly Output:</strong> Formats the combined code
 clearly with start/end markers for each file.</li>
 <li><strong>Simple &amp; Stateless:</strong> No complex state to manage.
-What you ask for is what you get.</li>
+What you query for is what you get.</li>
 </ul>
 <h2 id="how-it-works-core-concepts">How It Works: Core Concepts</h2>
 <p><code>ctx-tool</code> manages context using files within a
@@ -74,32 +88,61 @@ Format: <code>path/relative/to/root@@@MANIFEST@@@tag1 tag2</code></li>
 manifest using <code>ctx manifest tag</code> or during
 <code>add</code>.</li>
 <li><strong>Sets (<code>.ctx/context_sets.cfg</code>):</strong> Named
-recipes defining which <em>tags</em> to include or exclude. You create
-them with <code>ctx set define</code>. Format:
-<code>set_name@@@SETS@@@inc_spec@@@SETS@@@exc_spec</code>
+recipes defining which <em>tags</em> to include or exclude.
+<strong>Important:</strong> Sets are <em>defined</em> using
+<code>ctx set define</code> with simple include/exclude rules
+(<code>+tag</code>, <code>-tag</code>, <code>+*</code>, <code>-*</code>,
+<code>+</code>, <code>-</code>). They are <em>used</em> within scope
+queries via the <code>set:&lt;set_name&gt;</code> term. Format:
+<code>set_name@@@SETS@@@inc_spec@@@SETS@@@exc_spec</code></li>
+<li><strong>Scope Query (<code>--scope "QUERY"</code>):</strong> A
+mandatory argument for <code>show</code>, <code>copy</code>, and
+<code>list files</code> that uses a query language to select files.
 <ul>
-<li><strong>Include/Exclude Specs:</strong> Rules like <code>+api</code>
-(include tag <code>api</code>), <code>+*</code> (include all),
-<code>+</code> (include untagged), <code>-tests</code> (exclude tag
-<code>tests</code>), <code>-*</code> (exclude all), <code>-</code>
-(exclude untagged). Default prefix is <code>+</code> if omitted (e.g.,
-<code>api tests</code> means <code>+api +tests</code>).</li>
+<li><strong>Query String Structure:</strong> Composed of
+<code>Terms</code> combined with <code>Operators</code>.</li>
+<li><strong>Terms:</strong>
+<ul>
+<li><code>tag:&lt;tagname&gt;</code> or <code>&lt;tagname&gt;</code>
+(bare word): Matches files having <code>&lt;tagname&gt;</code>. Bare
+words cannot be operators or keywords.</li>
+<li><code>path:&lt;glob_pattern&gt;</code>: Matches files whose relative
+path (from project root) matches the glob pattern (e.g.,
+<code>path:src/**/*.py</code>, <code>path:"docs/api spec.md"</code>).
+Uses <code>pathlib</code> glob syntax. Quote patterns with spaces or
+special characters.</li>
+<li><code>set:&lt;set_name&gt;</code>: Matches files belonging to the
+predefined <code>&lt;set_name&gt;</code>. Resolution uses the simple
+<code>+/-</code> rules stored for the set.</li>
+<li><code>untagged</code>: Matches files with no tags.</li>
+<li><code>all</code> or <code>*</code>: Matches all files in the
+manifest.</li>
 </ul></li>
-<li><strong>Filters
-(<code>--include</code>/<code>--exclude</code>):</strong> Ad-hoc
-include/exclude rules used directly with <code>ctx show</code> or
-<code>ctx copy</code> instead of a named set.
-<strong>Important:</strong> Specs starting with <code>-</code> (like
-<code>-tests</code> or <code>-*</code>) often need quoting
-(<code>--exclude='-tests'</code>) or the equals syntax
-(<code>--exclude=-tests</code>) in your shell.</li>
+<li><strong>Operators (Case-Insensitive):</strong>
+<ul>
+<li><code>AND</code> (or implicit juxtaposition): Logical conjunction
+(e.g., <code>python backend</code> is
+<code>python AND backend</code>).</li>
+<li><code>OR</code>: Logical disjunction.</li>
+<li><code>NOT</code>: Logical negation (applies to the term or group
+immediately following).</li>
+</ul></li>
+<li><strong>Grouping:</strong>
+<ul>
+<li><code>( )</code>: Parentheses control the order of operations.</li>
+</ul></li>
+<li><strong>Precedence (Highest to Lowest):</strong> <code>()</code>,
+<code>NOT</code>, <code>AND</code> (and implicit <code>AND</code>),
+<code>OR</code>.</li>
+</ul></li>
 </ol>
 <h2 id="installation">Installation</h2>
 <ol type="1">
 <li><strong>Prerequisites:</strong> Python &gt;= 3.7. Git recommended
 (<code>.gitignore</code> handling). Clipboard tool (<code>pbcopy</code>,
 <code>clip</code>, <code>xclip</code>, <code>xsel</code>) needed for
-<code>copy</code>.</li>
+<code>copy</code>. <code>pyparsing</code> library
+(<code>pip install pyparsing</code>).</li>
 <li><strong>Clone:</strong>
 <code>git clone &lt;your-repo-url&gt; ctx-tool &amp;&amp; cd ctx-tool</code></li>
 <li><strong>Setup Env (Recommended):</strong>
@@ -115,56 +158,64 @@ added/tagged)</em></p>
 <p><strong>Scenario: Getting context for a specific feature
 (‘auth’)</strong></p>
 <div class="sourceCode" id="cb3"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="co"># (Assuming relevant files are tagged &#39;auth&#39;)</span></span>
-<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> set define auth_feature <span class="at">--include</span><span class="op">=</span><span class="st">&#39;+auth&#39;</span></span>
-<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> show auth_feature <span class="co"># See it in terminal</span></span>
-<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> copy auth_feature <span class="co"># Copy to clipboard</span></span></code></pre></div>
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Option 1: Assuming relevant files are tagged &#39;auth&#39;</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> show <span class="at">--scope</span> <span class="st">&quot;tag:auth&quot;</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="co"># Option 2: Define a set (definition unchanged) and use it</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> set define auth_feature <span class="at">--include</span><span class="op">=</span><span class="st">&#39;+auth&#39;</span></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> show <span class="at">--scope</span> <span class="st">&quot;set:auth_feature&quot;</span></span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> copy <span class="at">--scope</span> <span class="st">&quot;set:auth_feature&quot;</span> <span class="co"># Copy to clipboard</span></span></code></pre></div>
 <p><strong>Scenario: Grabbing all UI components (tagged ‘ui’), except
 legacy ones (tagged ‘legacy’)</strong></p>
 <div class="sourceCode" id="cb4"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Using ad-hoc filters:</span></span>
-<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> copy <span class="at">--include</span><span class="op">=</span><span class="st">&#39;+ui&#39;</span> <span class="at">--exclude</span><span class="op">=</span><span class="st">&#39;-legacy&#39;</span></span></code></pre></div>
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> copy <span class="at">--scope</span> <span class="st">&quot;tag:ui AND NOT tag:legacy&quot;</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="co"># Or shorter:</span></span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> copy <span class="at">--scope</span> <span class="st">&quot;ui AND NOT legacy&quot;</span></span></code></pre></div>
 <p><strong>Scenario: Just showing untagged files (like README, maybe
 config files not yet tagged)</strong></p>
 <div class="sourceCode" id="cb5"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Use the &#39;+&#39; include spec for untagged</span></span>
-<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> show <span class="at">--include</span><span class="op">=</span><span class="st">&#39;+&#39;</span></span>
-<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="co"># Or define a set for it</span></span>
-<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> set define untagged <span class="at">--include</span><span class="op">=</span><span class="st">&#39;+&#39;</span></span>
-<span id="cb5-5"><a href="#cb5-5" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> show untagged</span></code></pre></div>
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> show <span class="at">--scope</span> <span class="st">&quot;untagged&quot;</span></span>
+<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="co"># Or define a set for it and use the set</span></span>
+<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> set define untagged_files <span class="at">--include</span><span class="op">=</span><span class="st">&#39;+&#39;</span></span>
+<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> show <span class="at">--scope</span> <span class="st">&quot;set:untagged_files&quot;</span></span></code></pre></div>
 <p><strong>Scenario: Copying everything except tests</strong></p>
 <div class="sourceCode" id="cb6"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Use &#39;+*&#39; to include all, &#39;-tests&#39; to exclude test tag</span></span>
-<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> copy <span class="at">--include</span><span class="op">=</span><span class="st">&#39;+*&#39;</span> <span class="at">--exclude</span><span class="op">=</span><span class="st">&#39;-tests&#39;</span></span>
-<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a><span class="co"># Or define a reusable set</span></span>
-<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> set define all_but_tests <span class="at">--include</span><span class="op">=</span><span class="st">&#39;+*&#39;</span> <span class="at">--exclude</span><span class="op">=</span><span class="st">&#39;-tests&#39;</span></span>
-<span id="cb6-5"><a href="#cb6-5" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> copy all_but_tests</span></code></pre></div>
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> copy <span class="at">--scope</span> <span class="st">&quot;all AND NOT tag:test&quot;</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="co"># Or define a reusable set</span></span>
+<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> set define all_but_tests <span class="at">--include</span><span class="op">=</span><span class="st">&#39;+*&#39;</span> <span class="at">--exclude</span><span class="op">=</span><span class="st">&#39;-test&#39;</span></span>
+<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> copy <span class="at">--scope</span> <span class="st">&quot;set:all_but_tests&quot;</span></span></code></pre></div>
+<p><strong>Scenario: Copying specific Python files and all
+markdown</strong></p>
+<div class="sourceCode" id="cb7"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> copy <span class="at">--scope</span> <span class="st">&quot;(tag:python AND path:src/core/*) OR path:**/*.md&quot;</span></span></code></pre></div>
 <p><strong>Scenario: Listing which files are in the ‘backend_api’
 set</strong></p>
-<div class="sourceCode" id="cb7"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> list files backend_api</span></code></pre></div>
-<p><strong>Scenario: Listing all unique tags you’ve used</strong></p>
 <div class="sourceCode" id="cb8"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> list tags</span></code></pre></div>
-<p><strong>Scenario: Managing your index (Manifest)</strong></p>
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="co"># The set definition itself determines the files. Use set:name in the query.</span></span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> list files <span class="at">--scope</span> <span class="st">&quot;set:backend_api&quot;</span></span></code></pre></div>
+<p><strong>Scenario: Listing all unique tags you’ve used</strong></p>
 <div class="sourceCode" id="cb9"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Add all markdown files, tag &#39;docs&#39;</span></span>
-<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest add <span class="at">--pattern</span> <span class="st">&#39;**/*.md&#39;</span> <span class="at">--tags</span> docs <span class="at">--no-ignore</span> <span class="co"># Include potentially gitignored md files</span></span>
-<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-4"><a href="#cb9-4" aria-hidden="true" tabindex="-1"></a><span class="co"># Add specific config files</span></span>
-<span id="cb9-5"><a href="#cb9-5" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest add config/app.yaml config/secrets.prod <span class="at">--tags</span> config production</span>
-<span id="cb9-6"><a href="#cb9-6" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-7"><a href="#cb9-7" aria-hidden="true" tabindex="-1"></a><span class="co"># See all tracked files</span></span>
-<span id="cb9-8"><a href="#cb9-8" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest list</span>
-<span id="cb9-9"><a href="#cb9-9" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-10"><a href="#cb9-10" aria-hidden="true" tabindex="-1"></a><span class="co"># See only files tagged &#39;config&#39;</span></span>
-<span id="cb9-11"><a href="#cb9-11" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest list <span class="at">--tags</span> config</span>
-<span id="cb9-12"><a href="#cb9-12" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-13"><a href="#cb9-13" aria-hidden="true" tabindex="-1"></a><span class="co"># Remove a file you no longer need</span></span>
-<span id="cb9-14"><a href="#cb9-14" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest remove config/secrets.prod</span>
-<span id="cb9-15"><a href="#cb9-15" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb9-16"><a href="#cb9-16" aria-hidden="true" tabindex="-1"></a><span class="co"># Remove the &#39;production&#39; tag from app.yaml</span></span>
-<span id="cb9-17"><a href="#cb9-17" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest untag config/app.yaml <span class="at">--tags</span> production</span></code></pre></div>
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> list tags <span class="co"># Unchanged</span></span></code></pre></div>
+<p><strong>Scenario: Managing your index (Manifest)</strong></p>
+<div class="sourceCode" id="cb10"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="co"># (Manifest commands are unchanged)</span></span>
+<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a><span class="co"># Add all markdown files, tag &#39;docs&#39;</span></span>
+<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest add <span class="at">--pattern</span> <span class="st">&#39;**/*.md&#39;</span> <span class="at">--tags</span> docs <span class="at">--no-ignore</span></span>
+<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a><span class="co"># Add specific config files</span></span>
+<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest add config/app.yaml config/secrets.prod <span class="at">--tags</span> config production</span>
+<span id="cb10-7"><a href="#cb10-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-8"><a href="#cb10-8" aria-hidden="true" tabindex="-1"></a><span class="co"># See all tracked files</span></span>
+<span id="cb10-9"><a href="#cb10-9" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest list</span>
+<span id="cb10-10"><a href="#cb10-10" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-11"><a href="#cb10-11" aria-hidden="true" tabindex="-1"></a><span class="co"># See only files tagged &#39;config&#39;</span></span>
+<span id="cb10-12"><a href="#cb10-12" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest list <span class="at">--tags</span> config</span>
+<span id="cb10-13"><a href="#cb10-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-14"><a href="#cb10-14" aria-hidden="true" tabindex="-1"></a><span class="co"># Remove a file you no longer need</span></span>
+<span id="cb10-15"><a href="#cb10-15" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest remove config/secrets.prod</span>
+<span id="cb10-16"><a href="#cb10-16" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb10-17"><a href="#cb10-17" aria-hidden="true" tabindex="-1"></a><span class="co"># Remove the &#39;production&#39; tag from app.yaml</span></span>
+<span id="cb10-18"><a href="#cb10-18" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest untag config/app.yaml <span class="at">--tags</span> production</span></code></pre></div>
 <h2 id="command-reference">Command Reference</h2>
 <ul>
 <li><code>ctx manifest</code>
@@ -183,23 +234,26 @@ class="sourceCode bash"><code class="sourceCode bash"><span id="cb9-1"><a href="
 </ul></li>
 <li><code>ctx list</code>
 <ul>
-<li><code>files (&lt;set_name&gt; | --include SPEC [--exclude SPEC])</code></li>
-<li><code>tags</code></li>
+<li><code>files --scope "QUERY"</code> (List files matching the query
+expression)</li>
+<li><code>tags</code> (List all unique tags in the manifest)</li>
 </ul></li>
-<li><code>ctx show (&lt;set_name&gt; | --include SPEC [--exclude SPEC])</code></li>
-<li><code>ctx copy (&lt;set_name&gt; | --include SPEC [--exclude SPEC])</code></li>
+<li><code>ctx show --scope "QUERY"</code> (Concatenate and display
+content for files matching the query)</li>
+<li><code>ctx copy --scope "QUERY"</code> (Copy content for files
+matching the query to clipboard)</li>
 <li><code>ctx clear</code> (DANGER: Wipes manifest &amp; sets, prompts
 first)</li>
 </ul>
 <p><em>(Use <code>ctx &lt;command&gt; --help</code> for detailed
-arguments)</em></p>
+arguments. See “How It Works” for QUERY syntax.)</em></p>
 <h2 id="debugging">Debugging</h2>
 <p>Set <code>CTX_DEBUG=1</code> for verbose output:
-<code>export CTX_DEBUG=1; ctx show backend_api</code></p>
+<code>export CTX_DEBUG=1; ctx show --scope "set:backend_api"</code></p>
 <hr />
 <p><strong>Stateless Design Note:</strong> <code>ctx show</code>,
 <code>ctx copy</code>, and <code>ctx list files</code> always require
-you to specify the target context (via a set name <em>or</em>
-<code>--include</code>/<code>--exclude</code> filters). There’s no
-hidden “active” set, ensuring predictable output based only on the
-command you run. ```</p>
+you to specify the target context via the <code>--scope</code> argument.
+The resulting files depend only on the query, the current manifest, and
+set definitions, ensuring predictable output based only on the command
+you run.</p>
