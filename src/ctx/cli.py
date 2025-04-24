@@ -51,7 +51,7 @@ def setup_parser(app_config=None) -> argparse.ArgumentParser:
 
     # --- Manifest Commands ---
     parser_manifest = subparsers.add_parser("manifest", help="Manage the list of tracked files and their tags.")
-    manifest_subparsers = parser_manifest.add_subparsers(dest="manifest_command", title="Manifest Commands", metavar="<subcommand>", required=True)
+    manifest_subparsers = parser_manifest.add_subparsers(dest="manifest_command", title="Manifest Commands", metavar="<subcommand>")
     # manifest add
     parser_manifest_add = manifest_subparsers.add_parser("add", help="Add file(s) by specific path(s) OR by glob pattern (--pattern). Skips gitignored files by default.")
     parser_manifest_add.add_argument("--tags", "-t", nargs="+", metavar="'T1 T2...'", help="Space-separated tags to apply (use quotes if needed).")
@@ -59,7 +59,8 @@ def setup_parser(app_config=None) -> argparse.ArgumentParser:
     group_add = parser_manifest_add.add_mutually_exclusive_group(required=True)
     group_add.add_argument("files", nargs='*', default=None, help="Path(s) to specific file(s) to add (relative or absolute).")
     group_add.add_argument("--pattern", "-p", metavar="'GLOB_PATTERN'", default=None, help="Glob pattern to find files to add (e.g., 'src/**/*.py'). Quote if needed.")
-    parser_manifest_add.set_defaults(func=manifest.cmd_manifest_add)
+    parser_manifest.set_defaults(func=lambda args, config: parser_manifest.print_help(sys.stderr))
+   # parser_manifest_add.set_defaults(func=manifest.cmd_manifest_add)
     # manifest remove
     parser_manifest_remove = manifest_subparsers.add_parser("remove", aliases=["rm"], help="Remove file(s) or pattern matches from the manifest.")
     parser_manifest_remove.add_argument("files_or_patterns", nargs='+', help="Path(s) or glob pattern(s) of items to remove from manifest.")
@@ -100,15 +101,14 @@ def setup_parser(app_config=None) -> argparse.ArgumentParser:
 
     # --- List Command (Top Level) ---
     parser_list = subparsers.add_parser("list", aliases=["ls"], help="List items (files in a set/filter, tags).")
-    list_subparsers = parser_list.add_subparsers(dest="list_command", title="List Commands", metavar="<subcommand>", required=True)
+    list_subparsers = parser_list.add_subparsers(dest="list_command", title="List Commands", metavar="<subcommand>")
 
     parser_list_files = list_subparsers.add_parser(
         "files",
         help="List files matching a scope query expression." # Updated help
     )
     parser_list_files.add_argument(
-        "--scope", "-s",
-        required=True,
+        "scope",
         metavar='"QUERY"',
         help="Query expression to select files (e.g., 'tag:backend AND NOT path:tests/**'). See docs for syntax."
     )
@@ -116,7 +116,9 @@ def setup_parser(app_config=None) -> argparse.ArgumentParser:
 
     # list tags
     parser_list_tags = list_subparsers.add_parser("tags", help="List all unique tags used across all files in the manifest.")
-    parser_list_tags.set_defaults(func=manifest.cmd_list_tags) # Link to manifest.cmd_list_tags
+#    parser_list_tags.set_defaults(func=manifest.cmd_list_tags) # Link to manifest.cmd_list_tags
+    parser_list.set_defaults(func=lambda args, config: parser_list.print_help(sys.stderr))
+
 
 
     # --- Show Command ---
@@ -154,8 +156,6 @@ def parse_and_run(app_config): # Accept app_config
         sys.exit(1)
 
     args = parser.parse_args()
-
-
 
     # --- Command Dispatch ---
     if hasattr(args, 'func'):

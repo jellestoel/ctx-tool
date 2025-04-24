@@ -1,10 +1,10 @@
 # src/ctx/context.py
 import sys
-import fnmatch
 
 from pathlib import Path
 from typing import List, Set, Optional, Dict, Tuple
 import argparse
+import fnmatch
 
 # Relative imports
 from . import utils
@@ -66,13 +66,16 @@ def evaluate_query_ast(
         # This matches the behavior of manifest storage/display
         relative_path_for_match = utils.get_relative_path_for_storage(file_abs_path, app_config.project_root)
         try:
-            # fnmatch works on strings and supports more glob patterns like **
-            utils.debug_print(f"    Eval PathTerm: Matching string '{str(relative_path_for_match)}' against pattern '{ast_node.pattern}' using fnmatch")
+            utils.debug_print(f"    Eval PathTerm: Matching path '{str(relative_path_for_match)}' against pattern '{ast_node.pattern}' using pathlib.match", app_config)
+            # Convert the relative path string back to Path object for matching
             result = fnmatch.fnmatch(str(relative_path_for_match), ast_node.pattern)
+
+            # ---------------------------------------------------------
             utils.debug_print(f"    Eval PathTerm Result: {result}", app_config)
         except Exception as e:
-             utils.debug_print(f"Error during fnmatch for pattern '{ast_node.pattern}' on path '{relative_path_for_match}': {e}", app_config)
-             result = False
+             # Pathlib match might raise different errors, keep generic catch for now
+             utils.debug_print(f"Error during pathlib match for pattern '{ast_node.pattern}' on path '{relative_path_for_match}': {e}", app_config)
+             result = False # Default to False on error
     elif node_type is query_parser.Set:
         # Check if the file is in the precalculated set for this name
         target_set_name = ast_node.set_name

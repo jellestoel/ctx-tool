@@ -1,259 +1,285 @@
-<h1 id="ctx-tool-stop-manually-copy-pasting-code-for-your-llm">ctx-tool:
-Stop Manually Copy-Pasting Code for Your LLM!</h1>
-<p>Ever find yourself digging through your project, copying snippets
-from different files just to ask an LLM a question about your code? It’s
-tedious, error-prone, and you often miss crucial context.</p>
-<p><strong><code>ctx-tool</code> solves this.</strong></p>
-<p>It helps you instantly gather the <em>right</em> code and context
-from your project using tags, path patterns, powerful query expressions,
-and reusable recipes (“sets”), ready to be pasted into your favorite
-LLM.</p>
-<h2 id="the-aha-moment---a-quick-example">The “Aha!” Moment - A Quick
-Example</h2>
-<p><strong>Problem:</strong> You want to ask ChatGPT/Claude/etc. about
-your Python backend API, but <em>only</em> the API routes and related
-models, specifically excluding any test files.</p>
-<p><strong>The Old Way:</strong> 1. Find
-<code>api/routes/users.py</code>, copy content. 2. Find
-<code>api/routes/products.py</code>, copy content. 3. Find
-<code>models/user.py</code>, copy content. 4. Find
-<code>models/product.py</code>, copy content. 5. Find
-<code>utils/auth_helpers.py</code>, copy content. 6. Paste everything
-together… oops, forgot <code>schemas/product_schema.py</code>! 7. Go
-back, find it, copy, paste again. 8. Accidentally included some test
-code? LLM might get confused.</p>
-<p><strong>The <code>ctx-tool</code> Way:</strong></p>
-<p><em>(One-time setup)</em></p>
-<div class="sourceCode" id="cb1"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="co"># 1. Tell ctx about your Python files</span></span>
-<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest add <span class="at">--pattern</span> <span class="st">&#39;src/**/*.py&#39;</span> <span class="at">--tags</span> python</span>
-<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="co"># 2. Tag the relevant components</span></span>
-<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest tag src/api/routes/<span class="pp">**</span> <span class="at">--tags</span> api backend route</span>
-<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest tag src/models/<span class="pp">**</span> <span class="at">--tags</span> model backend</span>
-<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest tag src/schemas/<span class="pp">**</span> <span class="at">--tags</span> schema backend</span>
-<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest tag src/utils/<span class="pp">**</span> <span class="at">--tags</span> util backend <span class="co"># Or tag specific utils</span></span>
-<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest tag tests/<span class="pp">**</span> <span class="at">--tags</span> test <span class="co"># Tag tests separately</span></span>
-<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a><span class="co"># 3. Define a reusable &quot;set&quot; for your backend API context</span></span>
-<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a><span class="co">#    (Set *definition* still uses simple include/exclude for convenience)</span></span>
-<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> set define backend_api <span class="at">--include</span><span class="op">=</span><span class="st">&#39;+api +model +schema +util&#39;</span> <span class="at">--exclude</span><span class="op">=</span><span class="st">&#39;-test&#39;</span></span></code></pre></div>
-<p><em>(Every time you need it)</em></p>
-<div class="sourceCode" id="cb2"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="co"># 4a. Instantly copy using the predefined set within a scope query!</span></span>
-<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> copy <span class="at">--scope</span> <span class="st">&quot;set:backend_api&quot;</span></span>
-<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a><span class="co"># Ready to paste into your LLM!</span></span>
-<span id="cb2-4"><a href="#cb2-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-5"><a href="#cb2-5" aria-hidden="true" tabindex="-1"></a><span class="co"># 4b. Or, use a direct query without a predefined set:</span></span>
-<span id="cb2-6"><a href="#cb2-6" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> copy <span class="at">--scope</span> <span class="st">&quot;(tag:api OR tag:model OR tag:schema OR tag:util) AND NOT tag:test&quot;</span></span>
-<span id="cb2-7"><a href="#cb2-7" aria-hidden="true" tabindex="-1"></a><span class="co"># Also ready to paste!</span></span>
-<span id="cb2-8"><a href="#cb2-8" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb2-9"><a href="#cb2-9" aria-hidden="true" tabindex="-1"></a><span class="co"># 4c. Combine tags and paths:</span></span>
-<span id="cb2-10"><a href="#cb2-10" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> copy <span class="at">--scope</span> <span class="st">&quot;tag:backend AND NOT path:tests/**&quot;</span></span></code></pre></div>
-<p><strong>Result:</strong> Faster, consistent, less error-prone context
-gathering. Use powerful queries directly or reference reusable sets
-defined once.</p>
-<h2 id="why-use-ctx-tool">Why Use <code>ctx-tool</code>?</h2>
-<ul>
-<li><strong>Save Time:</strong> No more manual searching and
-copying.</li>
-<li><strong>Reduce Errors:</strong> Consistently grab the right files,
-avoid missing context or including irrelevant code.</li>
-<li><strong>Powerful Selection:</strong> Use tags, path patterns,
-boolean logic (<code>AND</code>, <code>OR</code>, <code>NOT</code>), and
-parentheses for precise file selection.</li>
-<li><strong>Reusable Context:</strong> Define common contexts as “sets”
-(using simple rules) and reference them in your queries
-(<code>set:name</code>).</li>
-<li><strong><code>.gitignore</code> Aware:</strong> Automatically skips
-ignored files by default when adding via <code>manifest add</code>.</li>
-<li><strong>LLM Friendly Output:</strong> Formats the combined code
-clearly with start/end markers for each file.</li>
-<li><strong>Simple &amp; Stateless:</strong> No complex state to manage.
-What you query for is what you get.</li>
-</ul>
-<h2 id="how-it-works-core-concepts">How It Works: Core Concepts</h2>
-<p><code>ctx-tool</code> manages context using files within a
-<code>.ctx</code> directory in your project root:</p>
-<ol type="1">
-<li><strong>Find Project Root:</strong> Looks for <code>.git</code> or a
-<code>.ctx-root</code> file marker upwards from where you run it. Falls
-back to the current directory with a warning.</li>
-<li><strong>Manifest (<code>.ctx/manifest.tsv</code>):</strong> An index
-of files you’ve told <code>ctx-tool</code> about. You add files using
-<code>ctx manifest add</code> (with paths or <code>--pattern</code>).
-Format: <code>path/relative/to/root@@@MANIFEST@@@tag1 tag2</code></li>
-<li><strong>Tags:</strong> Simple labels (like <code>backend</code>,
-<code>ui</code>, <code>feature-x</code>) you apply to files in the
-manifest using <code>ctx manifest tag</code> or during
-<code>add</code>.</li>
-<li><strong>Sets (<code>.ctx/context_sets.cfg</code>):</strong> Named
-recipes defining which <em>tags</em> to include or exclude.
-<strong>Important:</strong> Sets are <em>defined</em> using
-<code>ctx set define</code> with simple include/exclude rules
-(<code>+tag</code>, <code>-tag</code>, <code>+*</code>, <code>-*</code>,
-<code>+</code>, <code>-</code>). They are <em>used</em> within scope
-queries via the <code>set:&lt;set_name&gt;</code> term. Format:
-<code>set_name@@@SETS@@@inc_spec@@@SETS@@@exc_spec</code></li>
-<li><strong>Scope Query (<code>--scope "QUERY"</code>):</strong> A
-mandatory argument for <code>show</code>, <code>copy</code>, and
-<code>list files</code> that uses a query language to select files.
-<ul>
-<li><strong>Query String Structure:</strong> Composed of
-<code>Terms</code> combined with <code>Operators</code>.</li>
-<li><strong>Terms:</strong>
-<ul>
-<li><code>tag:&lt;tagname&gt;</code> or <code>&lt;tagname&gt;</code>
-(bare word): Matches files having <code>&lt;tagname&gt;</code>. Bare
-words cannot be operators or keywords.</li>
-<li><code>path:&lt;glob_pattern&gt;</code>: Matches files whose relative
-path (from project root) matches the glob pattern (e.g.,
-<code>path:src/**/*.py</code>, <code>path:"docs/api spec.md"</code>).
-Uses <code>pathlib</code> glob syntax. Quote patterns with spaces or
-special characters.</li>
-<li><code>set:&lt;set_name&gt;</code>: Matches files belonging to the
-predefined <code>&lt;set_name&gt;</code>. Resolution uses the simple
-<code>+/-</code> rules stored for the set.</li>
-<li><code>untagged</code>: Matches files with no tags.</li>
-<li><code>all</code> or <code>*</code>: Matches all files in the
-manifest.</li>
-</ul></li>
-<li><strong>Operators (Case-Insensitive):</strong>
-<ul>
-<li><code>AND</code> (or implicit juxtaposition): Logical conjunction
-(e.g., <code>python backend</code> is
-<code>python AND backend</code>).</li>
-<li><code>OR</code>: Logical disjunction.</li>
-<li><code>NOT</code>: Logical negation (applies to the term or group
-immediately following).</li>
-</ul></li>
-<li><strong>Grouping:</strong>
-<ul>
-<li><code>( )</code>: Parentheses control the order of operations.</li>
-</ul></li>
-<li><strong>Precedence (Highest to Lowest):</strong> <code>()</code>,
-<code>NOT</code>, <code>AND</code> (and implicit <code>AND</code>),
-<code>OR</code>.</li>
-</ul></li>
-</ol>
+<h1 id="ctx-tool-context-management-for-llms">ctx-tool: Context
+Management for LLMs</h1>
+<p><code>ctx</code> helps you manage and build context for Large
+Language Models (LLMs) by tracking project files and their associated
+tags. You can define named context sets or use powerful query
+expressions to select exactly which files should be included in the
+context buffer, which can then be easily shown or copied to the
+clipboard.</p>
 <h2 id="installation">Installation</h2>
-<ol type="1">
-<li><strong>Prerequisites:</strong> Python &gt;= 3.7. Git recommended
-(<code>.gitignore</code> handling). Clipboard tool (<code>pbcopy</code>,
-<code>clip</code>, <code>xclip</code>, <code>xsel</code>) needed for
-<code>copy</code>. <code>pyparsing</code> library
-(<code>pip install pyparsing</code>).</li>
-<li><strong>Clone:</strong>
-<code>git clone &lt;your-repo-url&gt; ctx-tool &amp;&amp; cd ctx-tool</code></li>
-<li><strong>Setup Env (Recommended):</strong>
-<code>python3 -m venv .venv &amp;&amp; source .venv/bin/activate</code></li>
-<li><strong>Install Editable:</strong> <code>pip install -e .</code>
-(Links the <code>ctx</code> command to your source code) <em>Or Install
-Normally:</em> <code>pip install .</code></li>
-</ol>
-<h2 id="more-practical-usage-scenarios">More Practical Usage
-Scenarios</h2>
-<p><em>(Assume <code>ctx</code> installed, in project directory, files
-added/tagged)</em></p>
-<p><strong>Scenario: Getting context for a specific feature
-(‘auth’)</strong></p>
-<div class="sourceCode" id="cb3"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Option 1: Assuming relevant files are tagged &#39;auth&#39;</span></span>
-<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> show <span class="at">--scope</span> <span class="st">&quot;tag:auth&quot;</span></span>
-<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="co"># Option 2: Define a set (definition unchanged) and use it</span></span>
-<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> set define auth_feature <span class="at">--include</span><span class="op">=</span><span class="st">&#39;+auth&#39;</span></span>
-<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> show <span class="at">--scope</span> <span class="st">&quot;set:auth_feature&quot;</span></span>
-<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> copy <span class="at">--scope</span> <span class="st">&quot;set:auth_feature&quot;</span> <span class="co"># Copy to clipboard</span></span></code></pre></div>
-<p><strong>Scenario: Grabbing all UI components (tagged ‘ui’), except
-legacy ones (tagged ‘legacy’)</strong></p>
-<div class="sourceCode" id="cb4"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> copy <span class="at">--scope</span> <span class="st">&quot;tag:ui AND NOT tag:legacy&quot;</span></span>
-<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="co"># Or shorter:</span></span>
-<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> copy <span class="at">--scope</span> <span class="st">&quot;ui AND NOT legacy&quot;</span></span></code></pre></div>
-<p><strong>Scenario: Just showing untagged files (like README, maybe
-config files not yet tagged)</strong></p>
-<div class="sourceCode" id="cb5"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> show <span class="at">--scope</span> <span class="st">&quot;untagged&quot;</span></span>
-<span id="cb5-2"><a href="#cb5-2" aria-hidden="true" tabindex="-1"></a><span class="co"># Or define a set for it and use the set</span></span>
-<span id="cb5-3"><a href="#cb5-3" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> set define untagged_files <span class="at">--include</span><span class="op">=</span><span class="st">&#39;+&#39;</span></span>
-<span id="cb5-4"><a href="#cb5-4" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> show <span class="at">--scope</span> <span class="st">&quot;set:untagged_files&quot;</span></span></code></pre></div>
-<p><strong>Scenario: Copying everything except tests</strong></p>
-<div class="sourceCode" id="cb6"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> copy <span class="at">--scope</span> <span class="st">&quot;all AND NOT tag:test&quot;</span></span>
-<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="co"># Or define a reusable set</span></span>
-<span id="cb6-3"><a href="#cb6-3" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> set define all_but_tests <span class="at">--include</span><span class="op">=</span><span class="st">&#39;+*&#39;</span> <span class="at">--exclude</span><span class="op">=</span><span class="st">&#39;-test&#39;</span></span>
-<span id="cb6-4"><a href="#cb6-4" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> copy <span class="at">--scope</span> <span class="st">&quot;set:all_but_tests&quot;</span></span></code></pre></div>
-<p><strong>Scenario: Copying specific Python files and all
-markdown</strong></p>
-<div class="sourceCode" id="cb7"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> copy <span class="at">--scope</span> <span class="st">&quot;(tag:python AND path:src/core/*) OR path:**/*.md&quot;</span></span></code></pre></div>
-<p><strong>Scenario: Listing which files are in the ‘backend_api’
-set</strong></p>
-<div class="sourceCode" id="cb8"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="co"># The set definition itself determines the files. Use set:name in the query.</span></span>
-<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> list files <span class="at">--scope</span> <span class="st">&quot;set:backend_api&quot;</span></span></code></pre></div>
-<p><strong>Scenario: Listing all unique tags you’ve used</strong></p>
-<div class="sourceCode" id="cb9"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> list tags <span class="co"># Unchanged</span></span></code></pre></div>
-<p><strong>Scenario: Managing your index (Manifest)</strong></p>
-<div class="sourceCode" id="cb10"><pre
-class="sourceCode bash"><code class="sourceCode bash"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="co"># (Manifest commands are unchanged)</span></span>
-<span id="cb10-2"><a href="#cb10-2" aria-hidden="true" tabindex="-1"></a><span class="co"># Add all markdown files, tag &#39;docs&#39;</span></span>
-<span id="cb10-3"><a href="#cb10-3" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest add <span class="at">--pattern</span> <span class="st">&#39;**/*.md&#39;</span> <span class="at">--tags</span> docs <span class="at">--no-ignore</span></span>
-<span id="cb10-4"><a href="#cb10-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb10-5"><a href="#cb10-5" aria-hidden="true" tabindex="-1"></a><span class="co"># Add specific config files</span></span>
-<span id="cb10-6"><a href="#cb10-6" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest add config/app.yaml config/secrets.prod <span class="at">--tags</span> config production</span>
-<span id="cb10-7"><a href="#cb10-7" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb10-8"><a href="#cb10-8" aria-hidden="true" tabindex="-1"></a><span class="co"># See all tracked files</span></span>
-<span id="cb10-9"><a href="#cb10-9" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest list</span>
-<span id="cb10-10"><a href="#cb10-10" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb10-11"><a href="#cb10-11" aria-hidden="true" tabindex="-1"></a><span class="co"># See only files tagged &#39;config&#39;</span></span>
-<span id="cb10-12"><a href="#cb10-12" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest list <span class="at">--tags</span> config</span>
-<span id="cb10-13"><a href="#cb10-13" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb10-14"><a href="#cb10-14" aria-hidden="true" tabindex="-1"></a><span class="co"># Remove a file you no longer need</span></span>
-<span id="cb10-15"><a href="#cb10-15" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest remove config/secrets.prod</span>
-<span id="cb10-16"><a href="#cb10-16" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb10-17"><a href="#cb10-17" aria-hidden="true" tabindex="-1"></a><span class="co"># Remove the &#39;production&#39; tag from app.yaml</span></span>
-<span id="cb10-18"><a href="#cb10-18" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest untag config/app.yaml <span class="at">--tags</span> production</span></code></pre></div>
-<h2 id="command-reference">Command Reference</h2>
+<p>(Assuming standard Python package setup)</p>
+<div class="sourceCode" id="cb1"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="co"># For editable install (recommended for development)</span></span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="ex">pip</span> install <span class="at">-e</span> .</span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="co"># Or for a regular install</span></span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a><span class="ex">pip</span> install .</span></code></pre></div>
+<h2 id="core-concepts">Core Concepts</h2>
 <ul>
-<li><code>ctx manifest</code>
+<li><strong>Project Root:</strong> <code>ctx</code> operates within a
+project. It identifies the root by searching upwards from the current
+directory for a <code>.git</code> directory or a <code>.ctx-root</code>
+marker file. If neither is found, it defaults to using the current
+working directory.</li>
+<li><strong>Context Directory (<code>.ctx</code>):</strong> All
+configuration and metadata for <code>ctx</code> are stored within a
+<code>.ctx</code> subdirectory inside the identified project root (or
+current directory if no root is found).</li>
+<li><strong>Manifest (<code>.ctx/manifest.tsv</code>):</strong> This
+file lists all the files tracked by <code>ctx</code>. Each line
+typically contains a file path (relative to the project root, if
+possible) and its associated tags, separated by
+<code>@@@MANIFEST@@@</code>. Files can be added explicitly or via glob
+patterns.
+<code>src/main.py@@@MANIFEST@@@python core backend     src/utils.py@@@MANIFEST@@@python utils     README.md     /abs/path/outside/project.cfg@@@MANIFEST@@@config external</code></li>
+<li><strong>Context Sets (<code>.ctx/context_sets.cfg</code>):</strong>
+This file defines named context sets using include/exclude rules based
+on tags or wildcards. Each line defines a set:
+<code>set_name@@@SETS@@@include_spec@@@SETS@@@exclude_spec</code>.
 <ul>
-<li><code>add [--tags TAG...] (--pattern P | &lt;files...&gt;) [--no-ignore]</code></li>
-<li><code>remove &lt;files_or_patterns...&gt;</code></li>
-<li><code>tag &lt;files_or_patterns...&gt; --tags TAG... [--no-ignore]</code></li>
-<li><code>untag &lt;files_or_patterns...&gt; --tags TAG...</code></li>
-<li><code>list [--tags TAG...] [--untagged]</code></li>
+<li><strong>Include/Exclude Specs:</strong>
+<ul>
+<li><code>+ tag1 tag2</code>: Include files matching <em>any</em> of
+these tags.</li>
+<li><code>- tag1 tag2</code>: Exclude files matching <em>any</em> of
+these tags.</li>
+<li><code>+</code>: Include only files with <em>no</em> tags
+(untagged).</li>
+<li><code>-</code>: Exclude only files with <em>no</em> tags
+(untagged).</li>
+<li><code>+*</code>: Include <em>all</em> tracked files.</li>
+<li><code>-*</code>: Exclude <em>all</em> tracked files (results in an
+empty set).</li>
+<li>If a spec starts with neither <code>+</code> nor <code>-</code>,
+<code>+</code> is assumed. Tags within a spec are always sorted
+alphabetically in the canonical form stored in the file.</li>
 </ul></li>
-<li><code>ctx set</code>
+<li><strong>Default Sets:</strong>
 <ul>
-<li><code>define &lt;name&gt; [--include SPEC] [--exclude SPEC]</code></li>
-<li><code>remove &lt;name&gt;</code></li>
-<li><code>list</code></li>
-</ul></li>
-<li><code>ctx list</code>
-<ul>
-<li><code>files --scope "QUERY"</code> (List files matching the query
-expression)</li>
-<li><code>tags</code> (List all unique tags in the manifest)</li>
-</ul></li>
-<li><code>ctx show --scope "QUERY"</code> (Concatenate and display
-content for files matching the query)</li>
-<li><code>ctx copy --scope "QUERY"</code> (Copy content for files
-matching the query to clipboard)</li>
-<li><code>ctx clear</code> (DANGER: Wipes manifest &amp; sets, prompts
-first)</li>
+<li><code>_all_</code>: Defined as <code>+*</code> (includes
+everything).</li>
+<li><code>_none_</code>: Defined as <code>-*</code> (includes
+nothing).</li>
 </ul>
-<p><em>(Use <code>ctx &lt;command&gt; --help</code> for detailed
-arguments. See “How It Works” for QUERY syntax.)</em></p>
+<pre><code>backend@@@SETS@@@+ backend core@@@SETS@@@- tests db
+frontend@@@SETS@@@+ css js ui@@@SETS@@@
+all_but_tests@@@SETS@@@+*@@@SETS@@@- tests
+_all_@@@SETS@@@+*@@@SETS@@@
+_none_@@@SETS@@@@@@SETS@@@- *</code></pre></li>
+</ul></li>
+</ul>
+<h2 id="query-language-scope">Query Language (<code>scope</code>)</h2>
+<p>The <code>show</code>, <code>copy</code>, and <code>list files</code>
+commands use a powerful scope query language to select files from the
+manifest.</p>
+<p><strong>Operators (Case-Insensitive):</strong></p>
+<ul>
+<li><code>AND</code>: Logical AND. <strong>Required</strong> for
+combining terms implicitly joined by AND previously.</li>
+<li><code>OR</code>: Logical OR.</li>
+<li><code>NOT</code>: Logical NOT (prefix operator).</li>
+<li><code>()</code>: Parentheses for grouping expressions.</li>
+</ul>
+<p><strong>Operator Precedence:</strong> <code>NOT</code> &gt;
+<code>AND</code> &gt; <code>OR</code>.</p>
+<p><strong>Terminal Expressions:</strong></p>
+<ul>
+<li><code>tag:&lt;tag_name&gt;</code> or
+<code>t:&lt;tag_name&gt;</code>: Matches files having the specified
+tag.</li>
+<li><code>&lt;tag_name&gt;</code> (Bare word): If a word isn’t a keyword
+or part of another expression, it’s treated as
+<code>tag:&lt;tag_name&gt;</code>.</li>
+<li><code>path:&lt;glob_pattern&gt;</code> or
+<code>p:&lt;glob_pattern&gt;</code>: Matches files whose path
+<em>relative to the project root</em> matches the given pattern.
+<ul>
+<li>Uses <code>fnmatch</code>-style globbing (supports <code>*</code>,
+<code>?</code>, <code>[]</code>).</li>
+<li>Use quotes (<code>"..."</code>) around the pattern if it contains
+spaces: <code>path:"tests/data sets/*.csv"</code>.</li>
+<li><code>**</code> is intended for recursive directory matching (e.g.,
+<code>path:src/**/*.py</code>). <em>(Note: Verify behavior, as some
+complex glob patterns might have limitations)</em>.</li>
+</ul></li>
+<li><code>set:&lt;set_name&gt;</code> or
+<code>s:&lt;set_name&gt;</code>: Matches files belonging to the
+pre-defined named context set.</li>
+<li><code>untagged</code> or <code>is</code>: Matches files that have
+<em>no</em> tags assigned in the manifest.</li>
+<li><code>all</code> or <code>*</code>: Matches <em>all</em> files
+currently tracked in the manifest.</li>
+</ul>
+<p><strong>Case Sensitivity:</strong></p>
+<ul>
+<li>Operators (<code>AND</code>, <code>OR</code>, <code>NOT</code>) and
+Keywords (<code>tag</code>, <code>path</code>, <code>set</code>,
+<code>untagged</code>, <code>all</code>, <code>is</code>,
+<code>t</code>, <code>p</code>, <code>s</code>) are
+<strong>case-insensitive</strong>.</li>
+<li>Tag names, set names, and path patterns are generally
+<strong>case-sensitive</strong> (path sensitivity may depend on your
+operating system).</li>
+</ul>
+<p><strong>Examples:</strong></p>
+<div class="sourceCode" id="cb3"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="co"># Show all files tagged &#39;python&#39; in the &#39;src&#39; directory</span></span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> show <span class="st">&quot;tag:python AND path:src/*&quot;</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="co"># Copy all python files EXCEPT those tagged &#39;test&#39;</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> copy <span class="st">&quot;python AND NOT test&quot;</span></span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a><span class="co"># List all files tagged &#39;frontend&#39; OR &#39;css&#39;</span></span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> list files <span class="at">--scope</span> <span class="st">&quot;frontend OR css&quot;</span></span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-10"><a href="#cb3-10" aria-hidden="true" tabindex="-1"></a><span class="co"># Show files from the &#39;backend&#39; set OR untagged files</span></span>
+<span id="cb3-11"><a href="#cb3-11" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> show <span class="st">&quot;set:backend OR untagged&quot;</span></span>
+<span id="cb3-12"><a href="#cb3-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-13"><a href="#cb3-13" aria-hidden="true" tabindex="-1"></a><span class="co"># Show files matching a specific path pattern</span></span>
+<span id="cb3-14"><a href="#cb3-14" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> show <span class="st">&#39;path:src/utils/*.py&#39;</span></span>
+<span id="cb3-15"><a href="#cb3-15" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-16"><a href="#cb3-16" aria-hidden="true" tabindex="-1"></a><span class="co"># Show python files that are NOT in the &#39;legacy&#39; set</span></span>
+<span id="cb3-17"><a href="#cb3-17" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> show <span class="st">&quot;python AND NOT set:legacy&quot;</span></span>
+<span id="cb3-18"><a href="#cb3-18" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-19"><a href="#cb3-19" aria-hidden="true" tabindex="-1"></a><span class="co"># Show files tagged &#39;core&#39; OR &#39;db&#39;, but only if also tagged &#39;python&#39;</span></span>
+<span id="cb3-20"><a href="#cb3-20" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> show <span class="st">&quot;(core OR db) AND python&quot;</span></span>
+<span id="cb3-21"><a href="#cb3-21" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-22"><a href="#cb3-22" aria-hidden="true" tabindex="-1"></a><span class="co"># List all non-python files</span></span>
+<span id="cb3-23"><a href="#cb3-23" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> list files <span class="at">--scope</span> <span class="st">&quot;NOT python&quot;</span></span>
+<span id="cb3-24"><a href="#cb3-24" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb3-25"><a href="#cb3-25" aria-hidden="true" tabindex="-1"></a><span class="co"># List files that are untagged (using alias)</span></span>
+<span id="cb3-26"><a href="#cb3-26" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> list files <span class="at">--scope</span> <span class="st">&quot;is&quot;</span></span></code></pre></div>
+<h2 id="commands">Commands</h2>
+<h3 id="manifest"><code>manifest</code></h3>
+<p>Manage the list of tracked files and their tags.</p>
+<ul>
+<li><strong><code>add [options] (files... | --pattern PATTERN)</code></strong>
+<ul>
+<li>Adds files/directories or files matching a glob pattern to the
+manifest.</li>
+<li>Recurses into directories.</li>
+<li>Skips gitignored files by default.</li>
+<li><code>--tags | -t 'T1 T2...'</code>: Apply space-separated
+tags.</li>
+<li><code>--pattern | -p 'GLOB'</code>: Use a glob pattern (relative to
+CWD) instead of specific files.</li>
+<li><code>--no-ignore</code>: Include files even if gitignored.</li>
+</ul>
+<div class="sourceCode" id="cb4"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb4-1"><a href="#cb4-1" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest add src/ tests/ <span class="at">--tags</span> <span class="st">&#39;python&#39;</span> <span class="co"># Add dirs with tag</span></span>
+<span id="cb4-2"><a href="#cb4-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest add README.md Dockerfile</span>
+<span id="cb4-3"><a href="#cb4-3" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest add <span class="at">--pattern</span> <span class="st">&#39;data/**/*.csv&#39;</span> <span class="at">--tags</span> <span class="st">&#39;csv data&#39;</span></span>
+<span id="cb4-4"><a href="#cb4-4" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest add specific/file.txt <span class="at">--no-ignore</span></span></code></pre></div></li>
+<li><strong><code>remove | rm files_or_patterns...</code></strong>
+<ul>
+<li>Removes files or pattern matches from the manifest.</li>
+</ul>
+<div class="sourceCode" id="cb5"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb5-1"><a href="#cb5-1" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest rm src/old_feature.py <span class="st">&#39;**/temp.*&#39;</span></span></code></pre></div></li>
+<li><strong><code>tag [options] files_or_patterns... --tags TAGS_TO_ADD</code></strong>
+<ul>
+<li>Adds tags to existing files in the manifest matched by path or
+pattern.</li>
+<li><code>--tags | -t TAG1 TAG2...</code>: (Required) Tags to add.</li>
+<li><code>--no-ignore</code>: Tag matching files even if gitignored
+(they must still be in the manifest).</li>
+</ul>
+<div class="sourceCode" id="cb6"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest tag src/main.py <span class="at">--tags</span> <span class="st">&#39;critical entrypoint&#39;</span></span>
+<span id="cb6-2"><a href="#cb6-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest tag <span class="st">&#39;**/*.js&#39;</span> <span class="at">--tags</span> <span class="st">&#39;javascript&#39;</span></span></code></pre></div></li>
+<li><strong><code>untag files_or_patterns... --tags TAGS_TO_REMOVE</code></strong>
+<ul>
+<li>Removes tags from existing files in the manifest matched by path or
+pattern.</li>
+<li><code>--tags | -t TAG1 TAG2...</code>: (Required) Tags to
+remove.</li>
+</ul>
+<div class="sourceCode" id="cb7"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest untag src/main.py <span class="at">--tags</span> <span class="st">&#39;critical&#39;</span></span></code></pre></div></li>
+<li><strong><code>list | ls [options]</code></strong>
+<ul>
+<li>Lists files in the manifest, optionally filtered.</li>
+<li><code>--tags 'T1 T2...'</code>: Show only files matching ALL
+specified tags.</li>
+<li><code>--untagged</code>: Show only files with no tags.</li>
+</ul>
+<div class="sourceCode" id="cb8"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb8-1"><a href="#cb8-1" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest ls</span>
+<span id="cb8-2"><a href="#cb8-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest ls <span class="at">--tags</span> <span class="st">&#39;python backend&#39;</span></span>
+<span id="cb8-3"><a href="#cb8-3" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> manifest ls <span class="at">--untagged</span></span></code></pre></div></li>
+</ul>
+<h3 id="set"><code>set</code></h3>
+<p>Manage named context set definitions.</p>
+<ul>
+<li><strong><code>define &lt;name&gt; [--include SPEC] [--exclude SPEC]</code></strong>
+<ul>
+<li>Define or update a named set using include/exclude specifications
+(see Core Concepts).</li>
+</ul>
+<div class="sourceCode" id="cb9"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb9-1"><a href="#cb9-1" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> set define backend <span class="at">--include</span> <span class="st">&#39;+ backend core&#39;</span> <span class="at">--exclude</span> <span class="st">&#39;- tests&#39;</span></span>
+<span id="cb9-2"><a href="#cb9-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> set define frontend <span class="at">--include</span> <span class="st">&#39;js css&#39;</span> <span class="co"># Defaults to &#39;+&#39;</span></span>
+<span id="cb9-3"><a href="#cb9-3" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> set define all_code <span class="at">--include</span> <span class="st">&#39;+*&#39;</span> <span class="at">--exclude</span> <span class="st">&#39;- docs assets&#39;</span></span></code></pre></div></li>
+<li><strong><code>remove | rm &lt;name&gt;</code></strong>
+<ul>
+<li>Removes a named context set definition. Cannot remove
+<code>_all_</code> or <code>_none_</code>.</li>
+</ul>
+<div class="sourceCode" id="cb10"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb10-1"><a href="#cb10-1" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> set rm old_set</span></code></pre></div></li>
+<li><strong><code>list | ls</code></strong>
+<ul>
+<li>Lists all defined context sets and their canonical rules.</li>
+</ul></li>
+</ul>
+<h3 id="list"><code>list</code></h3>
+<p>List various items managed by <code>ctx</code>.</p>
+<ul>
+<li><strong><code>files --scope "QUERY"</code></strong>
+<ul>
+<li>Lists files matching the specified scope query expression.</li>
+<li><code>--scope | -s "QUERY"</code>: (Required) The query string.</li>
+</ul>
+<div class="sourceCode" id="cb11"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb11-1"><a href="#cb11-1" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> list files <span class="at">--scope</span> <span class="st">&quot;tag:python AND NOT path:tests/*&quot;</span></span>
+<span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> list files <span class="at">--scope</span> <span class="st">&quot;set:frontend OR path:*.html&quot;</span></span></code></pre></div></li>
+<li><strong><code>tags</code></strong>
+<ul>
+<li>Lists all unique tags used across all files in the manifest.</li>
+</ul></li>
+</ul>
+<h3 id="context-retrieval">Context Retrieval</h3>
+<ul>
+<li><strong><code>show | view | cat "QUERY"</code></strong>
+<ul>
+<li>Concatenates and prints the content of files matching the scope
+query to standard output.</li>
+<li>Includes start/end markers for each file.</li>
+</ul>
+<div class="sourceCode" id="cb12"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb12-1"><a href="#cb12-1" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> show <span class="st">&quot;python AND core&quot;</span> <span class="op">&gt;</span> context.txt</span>
+<span id="cb12-2"><a href="#cb12-2" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> show <span class="st">&quot;set:api&quot;</span> <span class="kw">|</span> <span class="ex">llm</span> <span class="at">--system</span> <span class="st">&quot;Review this API code&quot;</span> <span class="at">-</span></span></code></pre></div></li>
+<li><strong><code>copy | pbcopy | clip "QUERY"</code></strong>
+<ul>
+<li>Builds the context buffer for files matching the scope query and
+copies it to the system clipboard.</li>
+</ul>
+<div class="sourceCode" id="cb13"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb13-1"><a href="#cb13-1" aria-hidden="true" tabindex="-1"></a><span class="ex">ctx</span> copy <span class="st">&quot;set:frontend AND path:**/*.js&quot;</span></span>
+<span id="cb13-2"><a href="#cb13-2" aria-hidden="true" tabindex="-1"></a><span class="co"># (Paste into LLM chat)</span></span></code></pre></div></li>
+</ul>
+<h3 id="clear"><code>clear</code></h3>
+<ul>
+<li><strong><code>clear | clean | reset</code></strong>
+<ul>
+<li><strong>USE WITH CAUTION!</strong> Wipes the manifest
+(<code>manifest.tsv</code>) and set definitions
+(<code>context_sets.cfg</code>), prompting for confirmation first.
+Recreates default sets (<code>_all_</code>, <code>_none_</code>).</li>
+</ul></li>
+</ul>
 <h2 id="debugging">Debugging</h2>
-<p>Set <code>CTX_DEBUG=1</code> for verbose output:
-<code>export CTX_DEBUG=1; ctx show --scope "set:backend_api"</code></p>
-<hr />
-<p><strong>Stateless Design Note:</strong> <code>ctx show</code>,
-<code>ctx copy</code>, and <code>ctx list files</code> always require
-you to specify the target context via the <code>--scope</code> argument.
-The resulting files depend only on the query, the current manifest, and
-set definitions, ensuring predictable output based only on the command
-you run.</p>
+<p>Set the <code>CTX_DEBUG=1</code> environment variable before running
+<code>ctx</code> to enable verbose debug output on stderr.</p>
+<div class="sourceCode" id="cb14"><pre
+class="sourceCode bash"><code class="sourceCode bash"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="va">CTX_DEBUG</span><span class="op">=</span>1 <span class="ex">ctx</span> manifest add src/ <span class="at">--tags</span> python</span></code></pre></div>

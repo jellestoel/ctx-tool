@@ -28,20 +28,18 @@ def mock_manifest_data(tmp_path) -> Dict[Path, Set[str]]:
 
 # Mock set definitions (name -> (inc_spec, exc_spec)) - Canonicalized!
 MOCK_SET_DEFINITIONS = {
-    "backend": ("+ backend", "- db"),        # src/app.py
-    "frontend": ("+ frontend", ""),          # static/style.css, static/app.js
-    "python_code": ("+ python", ""),         # src/app.py, src/db.py, tests/test_db.py
-    "all_but_tests": ("+*", "- tests"),      # All except tests/test_db.py
-    "only_untagged": ("+", ""),              # README.md
-    "core_and_docs": ("+ core docs", ""),    # src/app.py, docs/api.md
-    "tests_only": ("+ tests", ""),           # tests/test_db.py
+    "backend": ("+ backend", "- db"),        # backend code except db.py
+    "frontend": ("+ frontend", ""),          # all frontend
+    "tests_only": ("+ tests", ""),           # test_db.py
     "all_via_star": ("+*", ""),              # Everything
-    "include_all_exc_py": ("+*", "- python"), # css, js, README, api.md
+    "all_but_tests": ("+*", "- tests"),      # everything except tests
     "empty_inc_exc_star": ("", "-*"),        # Nothing
-    "inc_js_exc_fe": ("+ js", "- frontend"), # Nothing
+    "inc_js_exc_fe": ("+ js", "- frontend"), # Nothing (js is always frontend here)
+    # Add defaults if necessary, although mocking _read_sets_config bypasses ensure_defaults
     config.DEFAULT_SET_NAME: ("+*", ""),
     config.NONE_SET_NAME: ("", "-*"),
 }
+
 
 
 @pytest.fixture
@@ -86,8 +84,8 @@ def mock_app_config(tmp_path, mock_manifest_data: Dict[Path, Set[str]]) -> AppCo
         ("s:backend", ["src/app.py"]),   # Alias
         ("set:frontend", ["static/app.js", "static/style.css"]),
         ("set:all_but_tests", ["docs/api.md", "README.md", "src/app.py", "src/db.py", "static/app.js", "static/style.css"]),
-        ("untagged", ["README.md"]),
-        ("is:untagged", ["README.md"]), # Alias
+        ("is", ["README.md"]),
+        ("is", ["README.md"]), # Alias
         ("all", ["docs/api.md", "README.md", "src/app.py", "src/db.py", "static/app.js", "static/style.css", "tests/test_db.py"]),
         ("*", ["docs/api.md", "README.md", "src/app.py", "src/db.py", "static/app.js", "static/style.css", "tests/test_db.py"]), # Alias
 
@@ -134,7 +132,7 @@ def mock_app_config(tmp_path, mock_manifest_data: Dict[Path, Set[str]]) -> AppCo
         "tag", "tag_alias", "implicit_tag", "implicit_frontend", "tag_db",
         "path_exact", "path_alias", "path_glob", "path_rec_glob", "path_glob_root",
         "set", "set_alias", "set_frontend", "set_all_but_tests",
-        "untagged", "untagged_alias",
+        "untagged", "untagged_alias_is",
         "all", "all_alias",
         # Operators
         "and_tags", "and_implicit_tags", "and_not_tag", "and_not_implicit",

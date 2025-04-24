@@ -93,7 +93,9 @@ def make_pathterm(t):
      # For 'path:foo', t[0] is ParseResults(['path', ':', 'foo']) -> t[0][-1] is 'foo'
     val = t[0]
     if isinstance(val, (list, pp.ParseResults)) and len(val) > 0:
-         return PathTerm(str(val[-1])) # Use AST class 'PathTerm'
+         pattern_str = str(val[-1])
+         # print(f"DEBUG: make_pathterm extracted: '{pattern_str}' from {t!r}") # Add debug print
+         return PathTerm(pattern_str)
     else:
         # This case shouldn't happen with Group anymore, but handle defensively
         raise pp.ParseException(f"Unexpected structure for PathTerm parse action: {t!r}")
@@ -140,6 +142,7 @@ base_term = (
 # --- Define Expression using infixNotation ---
 # Use Forward for recursive definition (for parentheses)
 query_expr = pp.Forward()
+atom = base_term | pp.Suppress("(") + query_expr + pp.Suppress(")") # Ensure parens work
 
 def make_not(t):
     # t[0] structure is [NOT, operand_node]
