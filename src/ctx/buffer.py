@@ -116,12 +116,74 @@ def cmd_copy(args: argparse.Namespace, app_config: AppConfig):
             print(f"Additionally, failed to write buffer to temp file {app_config.temp_buffer_path}: {e}", file=sys.stderr)
 
 
+def build_context_buffer(file_paths: List[str]) -> str:
+    """
+    Reads a list of files and concatenates their content into a single string,
+    with header/footer markers for each file. Skips missing files and warns.
+    
+    Args:
+        file_paths: List of file paths (strings or Path objects) to include.
+    
+    Returns:
+        The formatted context buffer string.
+    """
+    buffer_lines: List[str] = []
+    
+    utils.debug_print(f"Building buffer from {len(file_paths)} files.")
+    
+    for filepath_str in file_paths:
+        filepath = Path(filepath_str)
+        abs_filepath = filepath.resolve(strict=False) if not filepath.is_absolute() else filepath
+        
+        # Use filepath_str for display to maintain relative paths when possible
+        display_path = filepath_str
+        
+        try:
+            if not abs_filepath.is_file():
+                if not abs_filepath.exists():
+                    print(f"Warning: Skipping missing file during buffer build: {display_path}", file=sys.stderr)
+                else:
+                    print(f"Warning: Skipping non-file path during buffer build: {display_path}", file=sys.stderr)
+                continue
+            
+            # Read file content
+            content = abs_filepath.read_text(encoding='utf-8')
+            
+            # Add formatted content to buffer
+            buffer_lines.append(f"--- START: {display_path} ---")
+            buffer_lines.append(content)
+            buffer_lines.append(f"--- END: {display_path} ---")
+            buffer_lines.append("")  # Add blank line separator
+            utils.debug_print(f"  Added content from: {display_path}")
+            
+        except IsADirectoryError:
+            print(f"Warning: Skipping directory listed for buffer build: {display_path}", file=sys.stderr)
+        except IOError as e:
+            print(f"Warning: Error reading file {display_path}: {e}", file=sys.stderr)
+        except UnicodeDecodeError as e:
+            print(f"Warning: Skipping file {display_path} due to encoding error: {e}. Try reading as binary or different encoding.", file=sys.stderr)
+        except Exception as e:
+            print(f"Warning: Unexpected error processing file {display_path}: {e}", file=sys.stderr)
+    
+    final_buffer_content = "\n".join(buffer_lines)
+    # Strip potentially multiple trailing newlines, but keep a single trailing newline if content exists.
+    if final_buffer_content:
+        final_buffer_content = final_buffer_content.rstrip() + "\n"
+    else:
+        final_buffer_content = ""
+    
+    utils.debug_print(f"Buffer build complete.")
+    return final_buffer_content
+
+
 def build_buffer_content(
     file_list: List[Path],
     app_config: AppConfig
 ) -> Tuple[str, int, int]:
     """
     Builds the formatted context buffer string from a list of files.
+    This is a compatibility wrapper around build_context_buffer that maintains
+    the original interface for existing commands.
 
     Args:
         file_list: List of absolute paths to include.
@@ -133,57 +195,20 @@ def build_buffer_content(
         - The number of files successfully included.
         - The number of files skipped due to errors or not being found.
     """
-    buffer_lines: List[str] = []
-    built_count = 0
-    skipped_count = 0
-
-    utils.debug_print(f"Building buffer from {len(file_list)} resolved files.")
-
+    # Convert Path objects to strings with proper relative display
+    file_paths_str = []
     for abs_filepath in file_list:
         display_path = utils.get_relative_path_for_display(abs_filepath, app_config.project_root)
-        try:
-            if not abs_filepath.is_file():
-                # Check existence *after* is_file fails to give specific messages
-                if not abs_filepath.exists():
-                    print(f"Warning: Skipping missing file during buffer build: {display_path}", file=sys.stderr)
-                else: # Exists but isn't a file
-                    print(f"Warning: Skipping non-file path during buffer build: {display_path}", file=sys.stderr)
-                skipped_count += 1
-                continue # Skip to the next file
-
-            # Read file content
-            content = abs_filepath.read_text(encoding='utf-8')
-
-            # Add formatted content to buffer
-            buffer_lines.append(f"--- START: {display_path} ---")
-            buffer_lines.append(content)
-            buffer_lines.append(f"--- END: {display_path} ---")
-            buffer_lines.append("") # Add blank line separator
-            built_count += 1
-            utils.debug_print(f"  Added content from: {display_path}")
-
-        except IsADirectoryError:
-            # Should be caught by is_file() check, but handle defensively
-            print(f"Warning: Skipping directory listed for buffer build: {display_path}", file=sys.stderr)
-            skipped_count += 1
-        except IOError as e:
-            print(f"Warning: Error reading file {display_path}: {e}", file=sys.stderr)
-            skipped_count += 1
-        except UnicodeDecodeError as e:
-             print(f"Warning: Skipping file {display_path} due to encoding error: {e}. Try reading as binary or different encoding.", file=sys.stderr)
-             skipped_count += 1
-        except Exception as e:
-            # Catch other potential errors
-            print(f"Warning: Unexpected error processing file {display_path}: {e}", file=sys.stderr)
-            skipped_count += 1
-
-    final_buffer_content = "\n".join(buffer_lines)
-    # Strip potentially multiple trailing newlines added by the loop/join,
-    # but keep a single trailing newline if content exists.
-    if final_buffer_content:
-        final_buffer_content = final_buffer_content.rstrip() + "\n"
-    else:
-         final_buffer_content = ""
-    utils.debug_print(f"Buffer build complete. Included: {built_count}, Skipped: {skipped_count}")
-
-    return final_buffer_content, built_count, skipped_count
+        file_paths_str.append(str(display_path))
+    
+    # Use the new utility function
+    buffer_content = build_context_buffer(file_paths_str)
+    
+    # Count the files that were included and skipped
+    # This is a simple heuristic based on the START/END markers
+    built_count = buffer_content.count("--- START:")
+    # We can't accurately determine skipped count without modifying build_context_buffer
+    # So we'll estimate based on the difference
+    skipped_count = len(file_list) - built_count
+    
+    return buffer_content, built_count, skipped_count

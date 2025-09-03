@@ -9,6 +9,7 @@ from . import manifest
 from . import sets
 from . import context
 from . import buffer
+from . import raw
 
 
 from .config import AppConfig
@@ -46,7 +47,7 @@ def setup_parser(app_config=None) -> argparse.ArgumentParser:
         dest="command",
         title="Commands",
         metavar="<command>",
-        required=True # Make a command required
+       required=True # Make a command required
     )
 
     # --- Manifest Commands ---
@@ -60,7 +61,7 @@ def setup_parser(app_config=None) -> argparse.ArgumentParser:
     group_add.add_argument("files", nargs='*', default=None, help="Path(s) to specific file(s) to add (relative or absolute).")
     group_add.add_argument("--pattern", "-p", metavar="'GLOB_PATTERN'", default=None, help="Glob pattern to find files to add (e.g., 'src/**/*.py'). Quote if needed.")
     parser_manifest.set_defaults(func=lambda args, config: parser_manifest.print_help(sys.stderr))
-   # parser_manifest_add.set_defaults(func=manifest.cmd_manifest_add)
+    parser_manifest_add.set_defaults(func=manifest.cmd_manifest_add)
     # manifest remove
     parser_manifest_remove = manifest_subparsers.add_parser("remove", aliases=["rm"], help="Remove file(s) or pattern matches from the manifest.")
     parser_manifest_remove.add_argument("files_or_patterns", nargs='+', help="Path(s) or glob pattern(s) of items to remove from manifest.")
@@ -116,7 +117,7 @@ def setup_parser(app_config=None) -> argparse.ArgumentParser:
 
     # list tags
     parser_list_tags = list_subparsers.add_parser("tags", help="List all unique tags used across all files in the manifest.")
-#    parser_list_tags.set_defaults(func=manifest.cmd_list_tags) # Link to manifest.cmd_list_tags
+    parser_list_tags.set_defaults(func=manifest.cmd_list_tags) # Link to manifest.cmd_list_tags
     parser_list.set_defaults(func=lambda args, config: parser_list.print_help(sys.stderr))
 
 
@@ -143,6 +144,38 @@ def setup_parser(app_config=None) -> argparse.ArgumentParser:
     parser_clear = subparsers.add_parser("clear", aliases=["clean", "reset"], help="Wipes manifest & sets config (prompts for confirmation).")
     parser_clear.set_defaults(func=sets.cmd_clear) # Link to sets.cmd_clear
 
+    # --- Raw Command Group ---
+    parser_raw = subparsers.add_parser("raw", help="Operate directly on files and patterns, ignoring the manifest.")
+    raw_subparsers = parser_raw.add_subparsers(dest="raw_command", title="Raw Commands", metavar="<subcommand>")
+    
+    # raw show
+    parser_raw_show = raw_subparsers.add_parser(
+        "show",
+        aliases=["view", "cat"],
+        help="Show content of files specified by paths or glob patterns."
+    )
+    parser_raw_show.add_argument(
+        "files_or_patterns",
+        nargs='+',
+        help="File path(s) or glob pattern(s) to show (e.g., 'README.md', 'src/**/*.py')"
+    )
+    parser_raw_show.set_defaults(func=raw.cmd_raw_show)
+    
+    # raw copy
+    parser_raw_copy = raw_subparsers.add_parser(
+        "copy",
+        aliases=["pbcopy", "clip"],
+        help="Copy content of files specified by paths or glob patterns to clipboard."
+    )
+    parser_raw_copy.add_argument(
+        "files_or_patterns",
+        nargs='+',
+        help="File path(s) or glob pattern(s) to copy (e.g., 'README.md', 'src/**/*.py')"
+    )
+    parser_raw_copy.set_defaults(func=raw.cmd_raw_copy)
+    
+    # Set default handler for raw command without subcommand
+    parser_raw.set_defaults(func=lambda args, config: parser_raw.print_help(sys.stderr))
 
     return parser
 
