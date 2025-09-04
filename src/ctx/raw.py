@@ -52,7 +52,7 @@ def cmd_raw_show(args: argparse.Namespace, app_config: AppConfig):
     file_paths = expand_patterns_to_files(args.files_or_patterns)
     
     if not file_paths:
-        print("No files or patterns specified.", file=sys.stderr)
+        print("No files found matching the pattern(s).", file=sys.stderr)
         return
     
     # Build the context buffer
@@ -78,7 +78,7 @@ def cmd_raw_copy(args: argparse.Namespace, app_config: AppConfig):
     file_paths = expand_patterns_to_files(args.files_or_patterns)
     
     if not file_paths:
-        print("No files or patterns specified. Nothing copied.", file=sys.stderr)
+        print("No files found matching the pattern(s). Nothing copied.", file=sys.stderr)
         return
     
     # Build the context buffer

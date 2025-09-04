@@ -156,8 +156,9 @@ def setup_parser(app_config=None) -> argparse.ArgumentParser:
     )
     parser_raw_show.add_argument(
         "files_or_patterns",
-        nargs='+',
-        help="File path(s) or glob pattern(s) to show (e.g., 'README.md', 'src/**/*.py')"
+        nargs='*',  # Changed from '+' to '*' to make arguments optional
+        default=['**/*'],  # Default to all files recursively
+        help="File path(s) or glob pattern(s) to show (e.g., 'README.md', 'src/**/*.py'). Defaults to '**/*' if not specified."
     )
     parser_raw_show.set_defaults(func=raw.cmd_raw_show)
     
@@ -169,8 +170,9 @@ def setup_parser(app_config=None) -> argparse.ArgumentParser:
     )
     parser_raw_copy.add_argument(
         "files_or_patterns",
-        nargs='+',
-        help="File path(s) or glob pattern(s) to copy (e.g., 'README.md', 'src/**/*.py')"
+        nargs='*',  # Changed from '+' to '*' to make arguments optional
+        default=['**/*'],  # Default to all files recursively
+        help="File path(s) or glob pattern(s) to copy (e.g., 'README.md', 'src/**/*.py'). Defaults to '**/*' if not specified."
     )
     parser_raw_copy.set_defaults(func=raw.cmd_raw_copy)
     
