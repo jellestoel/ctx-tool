@@ -14,9 +14,10 @@ from .config import AppConfig
 def expand_patterns_to_files(patterns: List[str]) -> List[str]:
     """
     Expands a list of file paths and glob patterns into a list of actual file paths.
+    If a directory is specified, it recursively includes all files within it.
     
     Args:
-        patterns: List of file paths and/or glob patterns
+        patterns: List of file paths, directory paths, and/or glob patterns
     
     Returns:
         List of unique file paths in sorted order
@@ -25,20 +26,35 @@ def expand_patterns_to_files(patterns: List[str]) -> List[str]:
     paths_set: Set[str] = set()
     
     for pattern in patterns:
-        # Use glob to expand the pattern (handles both files and patterns)
-        # recursive=True allows ** to match any number of directories
-        expanded = glob.glob(pattern, recursive=True)
+        path = Path(pattern)
         
-        if expanded:
-            # Add all expanded paths
-            for path in expanded:
-                # Only add files, not directories
-                if Path(path).is_file():
-                    paths_set.add(path)
+        # Check if the pattern is a directory
+        if path.is_dir():
+            # If it's a directory, convert to a recursive glob pattern
+            dir_pattern = str(path / "**" / "*")
+            expanded = glob.glob(dir_pattern, recursive=True)
+            for expanded_path in expanded:
+                if Path(expanded_path).is_file():
+                    paths_set.add(expanded_path)
         else:
-            # If glob doesn't find anything, still add the pattern
-            # (it might be a literal filename that doesn't exist yet)
-            paths_set.add(pattern)
+            # Use glob to expand the pattern (handles both files and patterns)
+            # recursive=True allows ** to match any number of directories
+            expanded = glob.glob(pattern, recursive=True)
+            
+            if expanded:
+                # Add all expanded paths
+                for expanded_path in expanded:
+                    # Only add files, not directories
+                    if Path(expanded_path).is_file():
+                        paths_set.add(expanded_path)
+            else:
+                # If glob doesn't find anything, check if it's a file that exists
+                # or still add the pattern (it might be a literal filename that doesn't exist yet)
+                if path.is_file():
+                    paths_set.add(pattern)
+                else:
+                    # Pattern didn't match anything, but keep it for error reporting
+                    paths_set.add(pattern)
     
     # Return sorted list for deterministic order
     return sorted(list(paths_set))
