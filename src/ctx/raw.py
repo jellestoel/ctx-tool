@@ -49,12 +49,10 @@ def expand_patterns_to_files(patterns: List[str]) -> List[str]:
                         paths_set.add(expanded_path)
             else:
                 # If glob doesn't find anything, check if it's a file that exists
-                # or still add the pattern (it might be a literal filename that doesn't exist yet)
                 if path.is_file():
                     paths_set.add(pattern)
-                else:
-                    # Pattern didn't match anything, but keep it for error reporting
-                    paths_set.add(pattern)
+                # If the path exists but is a directory (not caught by is_dir above),
+                # it might be a symlink or special case - don't add it
     
     # Return sorted list for deterministic order
     return sorted(list(paths_set))
@@ -68,7 +66,8 @@ def cmd_raw_show(args: argparse.Namespace, app_config: AppConfig):
     file_paths = expand_patterns_to_files(args.files_or_patterns)
     
     if not file_paths:
-        print("No files found matching the pattern(s).", file=sys.stderr)
+        patterns_str = "', '".join(args.files_or_patterns)
+        print(f"No files found matching: '{patterns_str}'", file=sys.stderr)
         return
     
     # Build the context buffer
@@ -94,7 +93,8 @@ def cmd_raw_copy(args: argparse.Namespace, app_config: AppConfig):
     file_paths = expand_patterns_to_files(args.files_or_patterns)
     
     if not file_paths:
-        print("No files found matching the pattern(s). Nothing copied.", file=sys.stderr)
+        patterns_str = "', '".join(args.files_or_patterns)
+        print(f"No files found matching: '{patterns_str}'. Nothing copied.", file=sys.stderr)
         return
     
     # Build the context buffer
