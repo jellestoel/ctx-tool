@@ -223,3 +223,19 @@ Set the `CTX_DEBUG=1` environment variable before running `ctx` to enable verbos
 ```bash
 CTX_DEBUG=1 ctx manifest add src/ --tags python
 ```
+
+## Raw Mode
+
+Operate directly on files and glob patterns, ignoring the manifest and query language. Useful for quick ad-hoc contexts.
+
+- `ctx raw show [--prompt|-p TEXT] [files_or_patterns...]`
+  - Show concatenated content for file paths or glob patterns (defaults to `**/*`).
+  - Optionally prefix with a prompt using `--prompt/-p`.
+  - Example: `ctx raw show -p "You are an expert reviewer" 'src/**/*.py' README.md`
+
+- `ctx raw copy [--prompt|-p TEXT] [files_or_patterns...]`
+  - Copy concatenated content for file paths or glob patterns to clipboard.
+  - Optionally prefix with a prompt using `--prompt/-p`.
+
+- `ctx raw prompt [--prompt|-p TEXT] [--multiline] [files_or_patterns...]`
+  - Alias of `raw show` with prompt behavior; if `--prompt` is omitted, it will ask interactively or read from stdin. Useful for ad-hoc prompting.

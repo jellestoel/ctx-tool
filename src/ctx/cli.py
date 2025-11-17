@@ -160,6 +160,12 @@ def setup_parser(app_config=None) -> argparse.ArgumentParser:
         default=['**/*'],  # Default to all files recursively
         help="File path(s) or glob pattern(s) to show (e.g., 'README.md', 'src/**/*.py'). Defaults to '**/*' if not specified."
     )
+    parser_raw_show.add_argument(
+        "--prompt", "-p",
+        dest="prefix_prompt",
+        default=None,
+        help="Prompt text to prefix at the top of the output."
+    )
     parser_raw_show.set_defaults(func=raw.cmd_raw_show)
     
     # raw copy
@@ -174,8 +180,85 @@ def setup_parser(app_config=None) -> argparse.ArgumentParser:
         default=['**/*'],  # Default to all files recursively
         help="File path(s) or glob pattern(s) to copy (e.g., 'README.md', 'src/**/*.py'). Defaults to '**/*' if not specified."
     )
+    parser_raw_copy.add_argument(
+        "--prompt", "-p",
+        dest="prefix_prompt",
+        default=None,
+        help="Prompt text to prefix at the top of the copied content."
+    )
     parser_raw_copy.set_defaults(func=raw.cmd_raw_copy)
-    
+
+    # raw prompt
+    parser_raw_prompt = raw_subparsers.add_parser(
+        "prompt",
+        help="(Alias) Like 'raw show -p', but will interactively ask or read the prompt."
+    )
+    parser_raw_prompt.add_argument(
+        "files_or_patterns",
+        nargs='*',  # Optional: default to all files
+        default=['**/*'],
+        help="File path(s) or glob pattern(s) to show (e.g., 'README.md', 'src/**/*.py'). Defaults to '**/*' if not specified."
+    )
+    parser_raw_prompt.add_argument(
+        "--prompt", "-p",
+        dest="prefix_prompt",
+        default=None,
+        help="Prompt text to prefix. If omitted, will read from stdin if piped, otherwise prompt interactively."
+    )
+    parser_raw_prompt.add_argument(
+        "--multiline",
+        action="store_true",
+        help="When prompting interactively, accept multiple lines until EOF (Ctrl-D/Ctrl-Z)."
+    )
+    parser_raw_prompt.set_defaults(func=raw.cmd_raw_prompt)
+
+    # raw expand
+    parser_raw_expand = raw_subparsers.add_parser(
+        "expand",
+        help="Expand @-includes (and optional 'git diff' lines) inside a template file and print to stdout."
+    )
+    parser_raw_expand.add_argument(
+        "template_file",
+        nargs='?',
+        default=None,
+        help="Optional path to the template/markdown file to expand (UTF-8). If omitted, reads from stdin or prompts interactively."
+    )
+    parser_raw_expand.add_argument(
+        "--copy", "-c",
+        dest="copy_to_clipboard",
+        action="store_true",
+        help="Copy expanded output to the system clipboard."
+    )
+    parser_raw_expand.add_argument(
+        "--output", "-o",
+        dest="output_file",
+        default=None,
+        help="Write expanded output to a file."
+    )
+    parser_raw_expand.add_argument(
+        "--allow-outside-root",
+        action="store_true",
+        help="Allow '@' includes to reference files outside the project root."
+    )
+    parser_raw_expand.add_argument(
+        "--no-include-markers",
+        action="store_true",
+        help="Do not wrap inlined file content with START/END markers."
+    )
+    parser_raw_expand.add_argument(
+        "--run-git-diff",
+        dest="run_git_diff",
+        action="store_true",
+        help="Execute lines that begin with 'git diff' and inline their output (disabled by default for safety)."
+    )
+    parser_raw_expand.add_argument(
+        "--no-command-markers",
+        dest="no_command_markers",
+        action="store_true",
+        help="Do not wrap command output (e.g., git diff) with START/END markers."
+    )
+    parser_raw_expand.set_defaults(func=raw.cmd_raw_expand)
+
     # Set default handler for raw command without subcommand
     parser_raw.set_defaults(func=lambda args, config: parser_raw.print_help(sys.stderr))
 
