@@ -5,7 +5,7 @@ import re
 import shlex
 import subprocess
 from pathlib import Path
-from typing import List, Set
+from typing import List, Set, Iterable, Optional
 import argparse
 
 # Relative imports
@@ -13,7 +13,31 @@ from . import utils
 from .config import AppConfig
 
 
-def expand_patterns_to_files(patterns: List[str]) -> List[str]:
+def _apply_excludes(paths: Iterable[str], exclude_patterns: Optional[List[str]]) -> List[str]:
+    """
+    Filter a collection of paths using glob-style exclude patterns.
+
+    Excludes are applied after expansion; this keeps the implementation
+    simple while still letting users drop noisy paths like node_modules.
+    """
+    if not exclude_patterns:
+        return sorted(set(paths))
+
+    import fnmatch
+
+    result: Set[str] = set()
+    for p in paths:
+        # If any exclude pattern matches, skip this path
+        if any(fnmatch.fnmatch(p, pat) for pat in exclude_patterns):
+            continue
+        result.add(p)
+    return sorted(result)
+
+
+def expand_patterns_to_files(
+    patterns: List[str],
+    exclude_patterns: Optional[List[str]] = None,
+) -> List[str]:
     """
     Expands a list of file paths and glob patterns into a list of actual file paths.
     If a directory is specified, it recursively includes all files within it.
@@ -56,8 +80,8 @@ def expand_patterns_to_files(patterns: List[str]) -> List[str]:
                 # If the path exists but is a directory (not caught by is_dir above),
                 # it might be a symlink or special case - don't add it
     
-    # Return sorted list for deterministic order
-    return sorted(list(paths_set))
+    # Apply excludes and return sorted list for deterministic order
+    return _apply_excludes(paths_set, exclude_patterns)
 
 # ---------- Inline include expansion helpers ----------
 
@@ -202,7 +226,10 @@ def cmd_raw_show(args: argparse.Namespace, app_config: AppConfig):
     utils.debug_print(f"Running cmd_raw_show with args: {args}")
 
     # Expand all patterns to get actual file paths
-    file_paths = expand_patterns_to_files(args.files_or_patterns)
+    file_paths = expand_patterns_to_files(
+        args.files_or_patterns,
+        getattr(args, "exclude_patterns", None),
+    )
     
     if not file_paths:
         patterns_str = "', '".join(args.files_or_patterns)
@@ -236,7 +263,10 @@ def cmd_raw_copy(args: argparse.Namespace, app_config: AppConfig):
     utils.debug_print(f"Running cmd_raw_copy with args: {args}")
     
     # Expand all patterns to get actual file paths
-    file_paths = expand_patterns_to_files(args.files_or_patterns)
+    file_paths = expand_patterns_to_files(
+        args.files_or_patterns,
+        getattr(args, "exclude_patterns", None),
+    )
     
     if not file_paths:
         patterns_str = "', '".join(args.files_or_patterns)
@@ -313,7 +343,10 @@ def cmd_raw_prompt(args: argparse.Namespace, app_config: AppConfig):
     utils.debug_print(f"Running cmd_raw_prompt with args: {args}")
 
     # Expand all patterns to get actual file paths
-    file_paths = expand_patterns_to_files(args.files_or_patterns)
+    file_paths = expand_patterns_to_files(
+        args.files_or_patterns,
+        getattr(args, "exclude_patterns", None),
+    )
 
     if not file_paths:
         patterns_str = "', '".join(args.files_or_patterns)

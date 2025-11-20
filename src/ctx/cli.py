@@ -161,6 +161,14 @@ def setup_parser(app_config=None) -> argparse.ArgumentParser:
         help="File path(s) or glob pattern(s) to show (e.g., 'README.md', 'src/**/*.py'). Defaults to '**/*' if not specified."
     )
     parser_raw_show.add_argument(
+        "--exclude", "-x",
+        dest="exclude_patterns",
+        metavar="PATTERN",
+        action="append",
+        default=None,
+        help="Glob pattern to exclude from raw output (can be passed multiple times, e.g., '--exclude \"**/node_modules/**\"')."
+    )
+    parser_raw_show.add_argument(
         "--prompt", "-p",
         dest="prefix_prompt",
         default=None,
@@ -181,6 +189,14 @@ def setup_parser(app_config=None) -> argparse.ArgumentParser:
         help="File path(s) or glob pattern(s) to copy (e.g., 'README.md', 'src/**/*.py'). Defaults to '**/*' if not specified."
     )
     parser_raw_copy.add_argument(
+        "--exclude", "-x",
+        dest="exclude_patterns",
+        metavar="PATTERN",
+        action="append",
+        default=None,
+        help="Glob pattern to exclude from raw output (can be passed multiple times, e.g., '--exclude \"**/node_modules/**\"')."
+    )
+    parser_raw_copy.add_argument(
         "--prompt", "-p",
         dest="prefix_prompt",
         default=None,
@@ -198,6 +214,14 @@ def setup_parser(app_config=None) -> argparse.ArgumentParser:
         nargs='*',  # Optional: default to all files
         default=['**/*'],
         help="File path(s) or glob pattern(s) to show (e.g., 'README.md', 'src/**/*.py'). Defaults to '**/*' if not specified."
+    )
+    parser_raw_prompt.add_argument(
+        "--exclude", "-x",
+        dest="exclude_patterns",
+        metavar="PATTERN",
+        action="append",
+        default=None,
+        help="Glob pattern to exclude from raw output (can be passed multiple times, e.g., '--exclude \"**/node_modules/**\"')."
     )
     parser_raw_prompt.add_argument(
         "--prompt", "-p",
