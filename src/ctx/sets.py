@@ -186,8 +186,8 @@ def cmd_set_define(args: argparse.Namespace, app_config: AppConfig):
 
     # Parse the provided specs into their canonical string form
     # If a spec is not provided (is None), _parse_set_spec returns ""
-    inc_spec_parsed = _parse_set_spec(args.include_specs)
-    exc_spec_parsed = _parse_set_spec(args.exclude_spec)
+    inc_spec_parsed = _parse_set_spec(args.include)
+    exc_spec_parsed = _parse_set_spec(args.exclude)
 
     utils.debug_print(f"Defining set '{set_name}': Include='{inc_spec_parsed}', Exclude='{exc_spec_parsed}'")
 

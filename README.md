@@ -1,243 +1,169 @@
-# ctx-tool: Context Management for LLMs
+# ctx: The Developer's Context Tool
 
-`ctx` helps you manage and build context for Large Language Models (LLMs) by tracking project files and their associated tags. You can define named context sets or use powerful query expressions to select exactly which files should be included in the context buffer, which can then be easily shown or copied to the clipboard.
+**Stop manually copy-pasting files into LLMs.**
+
+`ctx` is a CLI tool designed to aggregate your code into a clipboard-ready format for AI context. It seamlessly blends **filesystem operations** (files, globs, directories) with a **persistent knowledge base** (tags, sets), allowing you to select exactly what you need with a single command.
+
+## Why?
+- **Unified Interface:** Mix files, globs, and semantic tags in one command.
+- **Smart Recursion:** Pass a directory, get all its files.
+- **Persistent Context:** Tag files once ("auth", "db", "core") and recall them forever.
+- **Query Language:** Use boolean logic (`AND`, `OR`, `NOT`) to craft precise contexts.
+- **Clipboard Ready:** Formats code with file paths and delimiters optimized for LLMs.
 
 ## Installation
 
-(Assuming standard Python package setup)
+### Option 1: Binary (Recommended)
+The easiest way to get started. Downloads the standalone executable to `~/.local/bin` (ensure this is in your `$PATH`).
 
 ```bash
-# For editable install (recommended for development)
-pip install -e .
+# Download and install (Replace 'yourusername' with your actual GitHub username)
+curl -Ls https://github.com/yourusername/ctx-tool/releases/latest/download/ctx -o ~/.local/bin/ctx && chmod +x ~/.local/bin/ctx
+```
 
-# Or for a regular install
-pip install .
+### Option 2: Python Tools (Best for Devs)
+If you use Python, `uv` or `pipx` are the standard ways to install global CLIs. They handle `$PATH` and updates automatically.
+
+```bash
+# Using uv (Recommended)
+uv tool install git+https://github.com/yourusername/ctx-tool
+
+# Using pipx
+pipx install git+https://github.com/yourusername/ctx-tool
+```
+
+### Option 3: Build from Source
+If you want to build the executable yourself:
+
+## Usage
+
+### 1. The "I just need these files" Mode
+Directly select files, directories, or globs.
+
+```bash
+# Copy specific files
+ctx copy src/main.py README.md
+
+# Copy entire directory (Recursive)
+ctx copy src/
+
+# Copy using globs
+ctx copy src/**/*.py
+```
+
+### 2. The "Hybrid" Mode
+Mix filesystem paths with semantic tags.
+
+```bash
+# Copy 'main.py' AND everything tagged 'auth'
+ctx copy src/main.py tag:auth
+```
+
+### 3. The "Query" Mode
+Use the **Scope Query Language** for complex selections.
+
+```bash
+# All python files, but exclude tests
+ctx copy "python AND NOT tests"
+
+# Everything in src/ except the legacy module
+ctx copy "path:src/**/* AND NOT path:src/legacy/*"
+```
+
+### 4. Prompting
+Wrap your context with a custom prompt message.
+
+```bash
+# Ask LLM to refactor a file
+ctx prompt src/main.py -m "Refactor this code to be more modular"
+```
+
+### 5. Templating
+Use `@include` directives in a file to dynamically construct context.
+
+**template.md:**
+```markdown
+Here is the database schema:
+@include src/models.py
+
+And the API routes:
+@include src/routes.py
+```
+
+```bash
+# Expand the template
+ctx expand template.md
 ```
 
 ## Core Concepts
 
-*   **Project Root:** `ctx` operates within a project. It identifies the root by searching upwards from the current directory for a `.git` directory or a `.ctx-root` marker file. If neither is found, it defaults to using the current working directory.
-*   **Context Directory (`.ctx`):** All configuration and metadata for `ctx` are stored within a `.ctx` subdirectory inside the identified project root (or current directory if no root is found).
-*   **Manifest (`.ctx/manifest.tsv`):** This file lists all the files tracked by `ctx`. Each line typically contains a file path (relative to the project root, if possible) and its associated tags, separated by `@@@MANIFEST@@@`. Files can be added explicitly or via glob patterns.
-    ```
-    src/main.py@@@MANIFEST@@@python core backend
-    src/utils.py@@@MANIFEST@@@python utils
-    README.md
-    /abs/path/outside/project.cfg@@@MANIFEST@@@config external
-    ```
-*   **Context Sets (`.ctx/context_sets.cfg`):** This file defines named context sets using include/exclude rules based on tags or wildcards. Each line defines a set: `set_name@@@SETS@@@include_spec@@@SETS@@@exclude_spec`.
-    *   **Include/Exclude Specs:**
-        *   `+ tag1 tag2`: Include files matching *any* of these tags.
-        *   `- tag1 tag2`: Exclude files matching *any* of these tags.
-        *   `+`: Include only files with *no* tags (untagged).
-        *   `-`: Exclude only files with *no* tags (untagged).
-        *   `+*`: Include *all* tracked files.
-        *   `-*`: Exclude *all* tracked files (results in an empty set).
-        *   If a spec starts with neither `+` nor `-`, `+` is assumed. Tags within a spec are always sorted alphabetically in the canonical form stored in the file.
-    *   **Default Sets:**
-        *   `_all_`: Defined as `+*` (includes everything).
-        *   `_none_`: Defined as `-*` (includes nothing).
-    ```
-    backend@@@SETS@@@+ backend core@@@SETS@@@- tests db
-    frontend@@@SETS@@@+ css js ui@@@SETS@@@
-    all_but_tests@@@SETS@@@+*@@@SETS@@@- tests
-    _all_@@@SETS@@@+*@@@SETS@@@
-    _none_@@@SETS@@@@@@SETS@@@- *
-    ```
-
-## Query Language (`scope`)
-
-The `show`, `copy`, and `list files` commands use a powerful scope query language to select files from the manifest.
-
-**Operators (Case-Insensitive):**
-
-*   `AND`: Logical AND. **Required** for combining terms implicitly joined by AND previously.
-*   `OR`: Logical OR.
-*   `NOT`: Logical NOT (prefix operator).
-*   `()`: Parentheses for grouping expressions.
-
-**Operator Precedence:** `NOT` > `AND` > `OR`.
-
-**Terminal Expressions:**
-
-*   `tag:<tag_name>` or `t:<tag_name>`: Matches files having the specified tag.
-*   `<tag_name>` (Bare word): If a word isn't a keyword or part of another expression, it's treated as `tag:<tag_name>`.
-*   `path:<glob_pattern>` or `p:<glob_pattern>`: Matches files whose path *relative to the project root* matches the given pattern.
-    *   Uses `fnmatch`-style globbing (supports `*`, `?`, `[]`).
-    *   Use quotes (`"..."`) around the pattern if it contains spaces: `path:"tests/data sets/*.csv"`.
-    *   `**` is intended for recursive directory matching (e.g., `path:src/**/*.py`). *(Note: Verify behavior, as some complex glob patterns might have limitations)*.
-*   `set:<set_name>` or `s:<set_name>`: Matches files belonging to the pre-defined named context set.
-*   `untagged` or `is`: Matches files that have *no* tags assigned in the manifest.
-*   `all` or `*`: Matches *all* files currently tracked in the manifest.
-
-**Case Sensitivity:**
-
-*   Operators (`AND`, `OR`, `NOT`) and Keywords (`tag`, `path`, `set`, `untagged`, `all`, `is`, `t`, `p`, `s`) are **case-insensitive**.
-*   Tag names, set names, and path patterns are generally **case-sensitive** (path sensitivity may depend on your operating system).
-
-**Examples:**
+### Manifest & Tags
+`ctx` maintains a lightweight manifest (`.ctx/manifest.json`) to track files and tags.
 
 ```bash
-# Show all files tagged 'python' in the 'src' directory
-ctx show "tag:python AND path:src/*"
+# Track files with tags
+ctx manifest add src/auth --tags auth security
 
-# Copy all python files EXCEPT those tagged 'test'
-ctx copy "python AND NOT test"
-
-# List all files tagged 'frontend' OR 'css'
-ctx list files --scope "frontend OR css"
-
-# Show files from the 'backend' set OR untagged files
-ctx show "set:backend OR untagged"
-
-# Show files matching a specific path pattern
-ctx show 'path:src/utils/*.py'
-
-# Show python files that are NOT in the 'legacy' set
-ctx show "python AND NOT set:legacy"
-
-# Show files tagged 'core' OR 'db', but only if also tagged 'python'
-ctx show "(core OR db) AND python"
-
-# List all non-python files
-ctx list files --scope "NOT python"
-
-# List files that are untagged (using alias)
-ctx list files --scope "is"
+# Add tags to existing files
+ctx manifest tag src/db.py -t db
 ```
 
-## Commands
-
-### `manifest`
-
-Manage the list of tracked files and their tags.
-
-*   **`add [options] (files... | --pattern PATTERN)`**
-    *   Adds files/directories or files matching a glob pattern to the manifest.
-    *   Recurses into directories.
-    *   Skips gitignored files by default.
-    *   `--tags | -t 'T1 T2...'`: Apply space-separated tags.
-    *   `--pattern | -p 'GLOB'`: Use a glob pattern (relative to CWD) instead of specific files.
-    *   `--no-ignore`: Include files even if gitignored.
-    ```bash
-    ctx manifest add src/ tests/ --tags 'python' # Add dirs with tag
-    ctx manifest add README.md Dockerfile
-    ctx manifest add --pattern 'data/**/*.csv' --tags 'csv data'
-    ctx manifest add specific/file.txt --no-ignore
-    ```
-
-*   **`remove | rm files_or_patterns...`**
-    *   Removes files or pattern matches from the manifest.
-    ```bash
-    ctx manifest rm src/old_feature.py '**/temp.*'
-    ```
-
-*   **`tag [options] files_or_patterns... --tags TAGS_TO_ADD`**
-    *   Adds tags to existing files in the manifest matched by path or pattern.
-    *   `--tags | -t TAG1 TAG2...`: (Required) Tags to add.
-    *   `--no-ignore`: Tag matching files even if gitignored (they must still be in the manifest).
-    ```bash
-    ctx manifest tag src/main.py --tags 'critical entrypoint'
-    ctx manifest tag '**/*.js' --tags 'javascript'
-    ```
-
-*   **`untag files_or_patterns... --tags TAGS_TO_REMOVE`**
-    *   Removes tags from existing files in the manifest matched by path or pattern.
-    *   `--tags | -t TAG1 TAG2...`: (Required) Tags to remove.
-    ```bash
-    ctx manifest untag src/main.py --tags 'critical'
-    ```
-
-*   **`list | ls [options]`**
-    *   Lists files in the manifest, optionally filtered.
-    *   `--tags 'T1 T2...'`: Show only files matching ALL specified tags.
-    *   `--untagged`: Show only files with no tags.
-    ```bash
-    ctx manifest ls
-    ctx manifest ls --tags 'python backend'
-    ctx manifest ls --untagged
-    ```
-
-### `set`
-
-Manage named context set definitions.
-
-*   **`define <name> [--include SPEC] [--exclude SPEC]`**
-    *   Define or update a named set using include/exclude specifications (see Core Concepts).
-    ```bash
-    ctx set define backend --include '+ backend core' --exclude '- tests'
-    ctx set define frontend --include 'js css' # Defaults to '+'
-    ctx set define all_code --include '+*' --exclude '- docs assets'
-    ```
-
-*   **`remove | rm <name>`**
-    *   Removes a named context set definition. Cannot remove `_all_` or `_none_`.
-    ```bash
-    ctx set rm old_set
-    ```
-
-*   **`list | ls`**
-    *   Lists all defined context sets and their canonical rules.
-
-### `list`
-
-List various items managed by `ctx`.
-
-*   **`files --scope "QUERY"`**
-    *   Lists files matching the specified scope query expression.
-    *   `--scope | -s "QUERY"`: (Required) The query string.
-    ```bash
-    ctx list files --scope "tag:python AND NOT path:tests/*"
-    ctx list files --scope "set:frontend OR path:*.html"
-    ```
-
-*   **`tags`**
-    *   Lists all unique tags used across all files in the manifest.
-
-### Context Retrieval
-
-*   **`show | view | cat "QUERY"`**
-    *   Concatenates and prints the content of files matching the scope query to standard output.
-    *   Includes start/end markers for each file.
-    ```bash
-    ctx show "python AND core" > context.txt
-    ctx show "set:api" | llm --system "Review this API code" -
-    ```
-
-*   **`copy | pbcopy | clip "QUERY"`**
-    *   Builds the context buffer for files matching the scope query and copies it to the system clipboard.
-    ```bash
-    ctx copy "set:frontend AND path:**/*.js"
-    # (Paste into LLM chat)
-    ```
-
-### `clear`
-
-*   **`clear | clean | reset`**
-    *   **USE WITH CAUTION!** Wipes the manifest (`manifest.tsv`) and set definitions (`context_sets.cfg`), prompting for confirmation first. Recreates default sets (`_all_`, `_none_`).
-
-## Debugging
-
-Set the `CTX_DEBUG=1` environment variable before running `ctx` to enable verbose debug output on stderr.
+### Sets
+Define named groups of files for repeated use.
 
 ```bash
-CTX_DEBUG=1 ctx manifest add src/ --tags python
+# Define a set 'backend' that includes 'python' tag but excludes 'tests'
+ctx set define backend --include "tag:python" --exclude "tag:tests"
+
+# Use it later
+ctx copy set:backend
 ```
 
-## Raw Mode
+## Command Reference
 
-Operate directly on files and glob patterns, ignoring the manifest and query language. Useful for quick ad-hoc contexts.
+### Main Commands
+- **`ctx copy <inputs...>`** (alias: `cp`, `clip`)
+  Resolves inputs and copies formatted context to the clipboard.
+  
+- **`ctx show <inputs...>`** (alias: `cat`, `view`)
+  Resolves inputs and prints formatted context to stdout.
 
-- `ctx raw show [--prompt|-p TEXT] [--exclude|-x PATTERN...] [files_or_patterns...]`
-  - Show concatenated content for file paths or glob patterns (defaults to `**/*`).
-  - Optionally prefix with a prompt using `--prompt/-p`.
-  - Optionally exclude glob pattern(s) with `--exclude/-x` (can be passed multiple times), e.g. `--exclude "**/node_modules/**" --exclude "*.log"`.
-  - Example: `ctx raw show -p "You are an expert reviewer" --exclude "**/node_modules/**" 'src/**/*.py' README.md`
+- **`ctx prompt <inputs...> -m "message"`** (alias: `p`)
+  Wraps the context with a user prompt.
+  
+  *Options:*
+  - `--exclude <glob>`: Globally exclude patterns (e.g., `ctx copy src/ --exclude "*.test.js"`).
 
-- `ctx raw copy [--prompt|-p TEXT] [--exclude|-x PATTERN...] [files_or_patterns...]`
-  - Copy concatenated content for file paths or glob patterns to clipboard.
-  - Optionally prefix with a prompt using `--prompt/-p`.
-  - Optionally exclude glob pattern(s) with `--exclude/-x` (can be passed multiple times).
+### Management Commands
+- **`ctx manifest add <files> -t <tags>`**: Add files to tracking.
+- **`ctx manifest tag <files> -t <tags>`**: Add tags to tracked files.
+- **`ctx manifest untag <files> -t <tags>`**: Remove tags.
+- **`ctx manifest remove <files>`**: Stop tracking files.
+- **`ctx manifest list`**: List tracked files.
+- **`ctx set define <name>`**: Create a named set.
+- **`ctx set list`**: List defined sets.
 
-- `ctx raw prompt [--prompt|-p TEXT] [--exclude|-x PATTERN...] [--multiline] [files_or_patterns...]`
-  - Alias of `raw show` with prompt behavior; if `--prompt` is omitted, it will ask interactively or read from stdin. Useful for ad-hoc prompting.
+### Utilities
+- **`ctx expand <file>`**: Process a template file, expanding `@include` directives.
+
+## Query Language Reference
+
+| Term | Description | Example |
+| :--- | :--- | :--- |
+| `tag:<name>` | Matches files with the given tag. | `tag:auth` |
+| `<name>` | Shorthand for `tag:<name>`. | `auth` |
+| `path:<pattern>` | Matches file paths (glob). | `path:src/*.py` |
+| `set:<name>` | Expands to the files in a named set. | `set:core` |
+| `AND` | Intersection of results. | `python AND backend` |
+| `OR` | Union of results. | `auth OR security` |
+| `NOT` | Exclusion. | `NOT tests` |
+| `(...)` | Grouping for precedence. | `(auth OR db) AND NOT tests` |
+
+## Configuration
+`ctx` stores its state in a `.ctx/` directory at your project root:
+- `manifest.json`: Stores file tracking and tags.
+- `sets.json`: Stores set definitions.
+- `temp_buffer.txt`: Temporary storage for last context.
+
+---
+*Built for developers who want to stay in the flow.*

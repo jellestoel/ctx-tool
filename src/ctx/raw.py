@@ -1,11 +1,10 @@
 # src/ctx/raw.py
 import sys
-import glob
 import re
 import shlex
 import subprocess
 from pathlib import Path
-from typing import List, Set, Iterable, Optional
+from typing import List, Optional
 import argparse
 
 # Relative imports
@@ -13,75 +12,7 @@ from . import utils
 from .config import AppConfig
 
 
-def _apply_excludes(paths: Iterable[str], exclude_patterns: Optional[List[str]]) -> List[str]:
-    """
-    Filter a collection of paths using glob-style exclude patterns.
 
-    Excludes are applied after expansion; this keeps the implementation
-    simple while still letting users drop noisy paths like node_modules.
-    """
-    if not exclude_patterns:
-        return sorted(set(paths))
-
-    import fnmatch
-
-    result: Set[str] = set()
-    for p in paths:
-        # If any exclude pattern matches, skip this path
-        if any(fnmatch.fnmatch(p, pat) for pat in exclude_patterns):
-            continue
-        result.add(p)
-    return sorted(result)
-
-
-def expand_patterns_to_files(
-    patterns: List[str],
-    exclude_patterns: Optional[List[str]] = None,
-) -> List[str]:
-    """
-    Expands a list of file paths and glob patterns into a list of actual file paths.
-    If a directory is specified, it recursively includes all files within it.
-    
-    Args:
-        patterns: List of file paths, directory paths, and/or glob patterns
-    
-    Returns:
-        List of unique file paths in sorted order
-    """
-    # Use a set to ensure uniqueness
-    paths_set: Set[str] = set()
-    
-    for pattern in patterns:
-        path = Path(pattern)
-        
-        # Check if the pattern is a directory
-        if path.is_dir():
-            # If it's a directory, convert to a recursive glob pattern
-            dir_pattern = str(path / "**" / "*")
-            expanded = glob.glob(dir_pattern, recursive=True)
-            for expanded_path in expanded:
-                if Path(expanded_path).is_file():
-                    paths_set.add(expanded_path)
-        else:
-            # Use glob to expand the pattern (handles both files and patterns)
-            # recursive=True allows ** to match any number of directories
-            expanded = glob.glob(pattern, recursive=True)
-            
-            if expanded:
-                # Add all expanded paths
-                for expanded_path in expanded:
-                    # Only add files, not directories
-                    if Path(expanded_path).is_file():
-                        paths_set.add(expanded_path)
-            else:
-                # If glob doesn't find anything, check if it's a file that exists
-                if path.is_file():
-                    paths_set.add(pattern)
-                # If the path exists but is a directory (not caught by is_dir above),
-                # it might be a symlink or special case - don't add it
-    
-    # Apply excludes and return sorted list for deterministic order
-    return _apply_excludes(paths_set, exclude_patterns)
 
 # ---------- Inline include expansion helpers ----------
 
@@ -221,159 +152,6 @@ def expand_inline_git_diffs(text: str, args: argparse.Namespace, app_config: App
     return "".join(out_lines)
 
 
-def cmd_raw_show(args: argparse.Namespace, app_config: AppConfig):
-    """Handles the 'raw show' command."""
-    utils.debug_print(f"Running cmd_raw_show with args: {args}")
-
-    # Expand all patterns to get actual file paths
-    file_paths = expand_patterns_to_files(
-        args.files_or_patterns,
-        getattr(args, "exclude_patterns", None),
-    )
-    
-    if not file_paths:
-        patterns_str = "', '".join(args.files_or_patterns)
-        print(f"No files found matching: '{patterns_str}'", file=sys.stderr)
-        return
-    
-    # Build the context buffer
-    from .buffer import build_context_buffer  # Lazy import to avoid importing context/query parser unless needed
-    print(f"Generating context from {len(file_paths)} file(s)...", file=sys.stderr)
-    buffer_content = build_context_buffer(file_paths)
-    
-    # Print the output
-    print(f"--- Raw Context ---", file=sys.stdout)
-    
-    # Optional prompt prefix when provided via --prompt/-p
-    prompt_text = getattr(args, "prefix_prompt", None)
-    if prompt_text:
-        prompt_block = str(prompt_text).rstrip() + "\n\n"
-        print(prompt_block, end='', file=sys.stdout)
-    
-    if not buffer_content.strip():
-        print("(No content generated - files may be missing or empty)", file=sys.stdout)
-    else:
-        print(buffer_content, end='', file=sys.stdout)
-    
-    print("-----------------------------------------", file=sys.stdout)
-
-
-def cmd_raw_copy(args: argparse.Namespace, app_config: AppConfig):
-    """Handles the 'raw copy' command."""
-    utils.debug_print(f"Running cmd_raw_copy with args: {args}")
-    
-    # Expand all patterns to get actual file paths
-    file_paths = expand_patterns_to_files(
-        args.files_or_patterns,
-        getattr(args, "exclude_patterns", None),
-    )
-    
-    if not file_paths:
-        patterns_str = "', '".join(args.files_or_patterns)
-        print(f"No files found matching: '{patterns_str}'. Nothing copied.", file=sys.stderr)
-        return
-    
-    # Build the context buffer
-    from .buffer import build_context_buffer  # Lazy import to avoid importing context/query parser unless needed
-    print(f"Generating context from {len(file_paths)} file(s)...", file=sys.stderr)
-    buffer_content = build_context_buffer(file_paths)
-    
-    if not buffer_content.strip():
-        print("Generated buffer content is empty (files may be missing or empty). Nothing copied.", file=sys.stderr)
-        return
-    
-    # Optional prompt prefix when provided via --prompt/-p
-    prompt_text = getattr(args, "prefix_prompt", None)
-    if prompt_text:
-        prefix = str(prompt_text).rstrip() + "\n\n"
-        buffer_content = prefix + buffer_content
-    
-    # Copy to clipboard
-    success, message = utils.copy_to_clipboard(buffer_content)
-    
-    if success:
-        line_count = buffer_content.count('\n')
-        if buffer_content and not buffer_content.endswith('\n'):
-            line_count += 1
-        char_count = len(buffer_content)
-        print(f"Raw context ({line_count} lines, {char_count} chars) copied successfully.", file=sys.stderr)
-        utils.debug_print(f"Clipboard message: {message}")
-    else:
-        print(message, file=sys.stderr)
-        # Save to temp file as fallback
-        try:
-            temp_path = app_config.temp_buffer_path
-            temp_path.parent.mkdir(parents=True, exist_ok=True)
-            temp_path.write_text(buffer_content, encoding='utf-8')
-            print(f"Buffer content saved to: {temp_path}", file=sys.stderr)
-        except Exception as e:
-            print(f"Additionally, failed to write buffer to temp file {app_config.temp_buffer_path}: {e}", file=sys.stderr)
-
-
-def _read_prompt_text(args: argparse.Namespace) -> str:
-    """Read the prompt text from args, stdin, or interactive input."""
-    # If provided explicitly via flag, use it
-    if getattr(args, "prefix_prompt", None):
-        return str(args.prefix_prompt)
-
-    # If stdin is not a TTY, read everything as the prompt (supports piping)
-    try:
-        if not sys.stdin.isatty():
-            return sys.stdin.read()
-    except Exception:
-        # Fallback to interactive if isatty check fails for any reason
-        pass
-
-    # Interactive prompt
-    if getattr(args, "multiline", False):
-        print("Enter prompt (finish with Ctrl-D/Ctrl-Z):", file=sys.stderr)
-        try:
-            return sys.stdin.read()
-        except KeyboardInterrupt:
-            return ""
-    else:
-        try:
-            return input("Prompt: ")
-        except EOFError:
-            return ""
-
-
-def cmd_raw_prompt(args: argparse.Namespace, app_config: AppConfig):
-    """Handles the 'raw prompt' command: show like 'raw show' but prefix a prompt."""
-    utils.debug_print(f"Running cmd_raw_prompt with args: {args}")
-
-    # Expand all patterns to get actual file paths
-    file_paths = expand_patterns_to_files(
-        args.files_or_patterns,
-        getattr(args, "exclude_patterns", None),
-    )
-
-    if not file_paths:
-        patterns_str = "', '".join(args.files_or_patterns)
-        print(f"No files found matching: '{patterns_str}'", file=sys.stderr)
-        return
-
-    # Read prompt text
-    prompt_text = _read_prompt_text(args)
-
-    # Build the context buffer
-    print(f"Generating context from {len(file_paths)} file(s)...", file=sys.stderr)
-    buffer_content = build_context_buffer(file_paths)
-
-    # Print the output, prefixing the prompt
-    print(f"--- Raw Context ---", file=sys.stdout)
-
-    if prompt_text:
-        # Ensure single trailing newline after prompt block
-        prompt_block = prompt_text.rstrip() + "\n\n"
-        print(prompt_block, end='', file=sys.stdout)
-
-    if not buffer_content.strip():
-        print("(No content generated - files may be missing or empty)", file=sys.stdout)
-    else:
-        print(buffer_content, end='', file=sys.stdout)
-
-    print("-----------------------------------------", file=sys.stdout)
 
 def cmd_raw_expand(args: argparse.Namespace, app_config: AppConfig):
     """Expand @-includes (and optionally 'git diff' lines) inside a template file."""

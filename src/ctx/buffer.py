@@ -116,13 +116,14 @@ def cmd_copy(args: argparse.Namespace, app_config: AppConfig):
             print(f"Additionally, failed to write buffer to temp file {app_config.temp_buffer_path}: {e}", file=sys.stderr)
 
 
-def build_context_buffer(file_paths: List[str]) -> str:
+def build_context_buffer(file_paths: List[str], root_path: Optional[Path] = None) -> str:
     """
     Reads a list of files and concatenates their content into a single string,
     with header/footer markers for each file. Skips missing files and warns.
     
     Args:
         file_paths: List of file paths (strings or Path objects) to include.
+        root_path: Optional root directory to resolve relative paths against.
     
     Returns:
         The formatted context buffer string.
@@ -133,7 +134,10 @@ def build_context_buffer(file_paths: List[str]) -> str:
     
     for filepath_str in file_paths:
         filepath = Path(filepath_str)
-        abs_filepath = filepath.resolve(strict=False) if not filepath.is_absolute() else filepath
+        if root_path and not filepath.is_absolute():
+            abs_filepath = (root_path / filepath).resolve(strict=False)
+        else:
+            abs_filepath = filepath.resolve(strict=False) if not filepath.is_absolute() else filepath
         
         # Use filepath_str for display to maintain relative paths when possible
         display_path = filepath_str
@@ -202,7 +206,7 @@ def build_buffer_content(
         file_paths_str.append(str(display_path))
     
     # Use the new utility function
-    buffer_content = build_context_buffer(file_paths_str)
+    buffer_content = build_context_buffer(file_paths_str, app_config.project_root)
     
     # Count the files that were included and skipped
     # This is a simple heuristic based on the START/END markers

@@ -3,8 +3,10 @@ import sys
 
 from pathlib import Path
 from typing import List, Set, Optional, Dict, Tuple
-import argparse
+from typing import List, Set, Optional, Dict, Tuple
 import fnmatch
+import glob
+import re
 
 # Relative imports
 from . import utils
@@ -66,9 +68,34 @@ def evaluate_query_ast(
         # This matches the behavior of manifest storage/display
         relative_path_for_match = utils.get_relative_path_for_storage(file_abs_path, app_config.project_root)
         try:
-            utils.debug_print(f"    Eval PathTerm: Matching path '{str(relative_path_for_match)}' against pattern '{ast_node.pattern}' using pathlib.match", app_config)
-            # Convert the relative path string back to Path object for matching
-            result = fnmatch.fnmatch(str(relative_path_for_match), ast_node.pattern)
+            # Use regex for robust glob matching, especially for **
+            # fnmatch.translate converts glob to regex, but we might need to tweak it for ** behavior if needed.
+            # The default fnmatch.translate usually handles ** as recursive in recent Python versions?
+            # Actually, fnmatch.translate produces a regex. Let's try using it directly.
+            # However, standard fnmatch.translate might produce atomic groups (?>...) which re module doesn't support?
+            # Wait, re module DOES NOT support atomic groups (?>...). fnmatch.translate output depends on python version?
+            # In Python 3.13 it might.
+            # Let's use a safer approach: use fnmatch.translate but replace atomic group if present, 
+            # OR just rely on the fact that we are in a controlled env.
+            # My debug script showed: (?s:tests/(?>.*?/).*\.py)\Z
+            # The (?>...) is atomic grouping, not supported by 're'.
+            # We need to replace it with non-capturing group (?:...)
+            
+            pattern_regex = fnmatch.translate(ast_node.pattern)
+            # Fix atomic groups for re module AND make it optional for ** behavior (zero or more dirs)
+            # fnmatch.translate('dir/**/*.py') -> '(?s:dir/(?>.*?/).*\\.py)\\Z'
+            # We want: '(?s:dir/(?:.*?/)?.*\\.py)\\Z'
+            pattern_regex = pattern_regex.replace(r'(?>.*?/)', r'(?:.*?/)?')
+            # Fallback: if (?> is still present (e.g. different pattern), just replace it with (?:
+            pattern_regex = pattern_regex.replace(r'(?>', r'(?:')
+            
+            # DEBUG PRINTS
+            # print(f"DEBUG: Pattern: {ast_node.pattern}")
+            # print(f"DEBUG: Regex: {pattern_regex}")
+            # print(f"DEBUG: Path: {str(relative_path_for_match)}")
+            
+            result = bool(re.match(pattern_regex, str(relative_path_for_match)))
+            # print(f"DEBUG: Result: {result}")
 
             # ---------------------------------------------------------
             utils.debug_print(f"    Eval PathTerm Result: {result}", app_config)
@@ -115,6 +142,119 @@ def extract_set_names(ast_node: query_parser.AstNode) -> Set[str]:
 
     return names
 
+
+def resolve_hybrid_inputs(
+    app_config: AppConfig,
+    inputs: List[str],
+    exclude_patterns: List[str] = None
+) -> List[Path]:
+    """
+    The Magic Function: Resolves a mix of file paths, glob patterns, 
+    and Scope Query Language strings into a final unique list of files.
+    """
+    final_files: Set[Path] = set()
+    
+    # If no inputs provided, default to all files (or handle as error depending on preference)
+    if not inputs:
+        return []
+
+    # 1. Load manifest data lazily (only if we detect query logic)
+    manifest_loaded = False
+    manifest_entries = {}
+    precalculated_sets = {}
+
+    def ensure_manifest():
+        nonlocal manifest_loaded, manifest_entries, precalculated_sets
+        if not manifest_loaded:
+            manifest_entries.update(manifest._read_manifest(app_config.manifest_path, app_config.project_root))
+            manifest_loaded = True
+
+    # 2. Iterate over inputs
+    for item in inputs:
+        # A. Is it an existing file or directory?
+        # Resolve relative to project root if possible
+        if app_config.project_root:
+             path_obj = (app_config.project_root / item).resolve(strict=False)
+        else:
+             path_obj = Path(item).resolve(strict=False)
+
+        if path_obj.is_file():
+            final_files.add(path_obj)
+            continue
+        elif path_obj.is_dir():
+            # Recursively add all files in the directory
+            # Use rglob('*') to get all files recursively
+            # Filter out default ignored directories (e.g. .git, .ctx)
+            DEFAULT_IGNORE_DIRS = {'.git', '.ctx', '__pycache__', 'node_modules', '.DS_Store'}
+            
+            for p in path_obj.rglob('*'):
+                if p.is_file():
+                    # Check if any part of the relative path matches an ignored directory
+                    try:
+                        rel_p = p.relative_to(path_obj)
+                        if any(part in DEFAULT_IGNORE_DIRS for part in rel_p.parts):
+                            continue
+                    except ValueError:
+                        pass # Should not happen given p comes from rglob(path_obj)
+                        
+                    final_files.add(p)
+            continue
+
+        # B. Is it a Glob pattern?
+        # We assume if it contains *, ?, or [] it's a glob, OR if it matches files on disk
+        # Use root_dir to glob relative to project root
+        root_dir_arg = app_config.project_root if app_config.project_root else None
+        glob_results = glob.glob(item, recursive=True, root_dir=root_dir_arg)
+        
+        if glob_results:
+            for gp in glob_results:
+                if app_config.project_root:
+                    p = (app_config.project_root / gp).resolve()
+                else:
+                    p = Path(gp).resolve()
+                
+                if p.is_file():
+                    final_files.add(p)
+            continue
+        
+        # C. It's not a file on disk. Treat as a Query/Tag.
+        ensure_manifest()
+        
+        try:
+            # Re-using existing AST logic:
+            ast_root = query_parser.parse_query(item)
+            
+            # We need to resolve sets if the AST references them
+            referenced_sets = extract_set_names(ast_root)
+            if referenced_sets and not precalculated_sets:
+                all_defs = sets._read_sets_config(app_config.sets_config_path)
+                for sname in referenced_sets:
+                    if sname in all_defs:
+                        inc, exc = all_defs[sname]
+                        # Calculate members using existing _apply_filter_logic
+                        parsed_inc = sets._parse_set_spec(inc)
+                        parsed_exc = sets._parse_set_spec(exc)
+                        precalculated_sets[sname] = _apply_filter_logic(manifest_entries, parsed_inc, parsed_exc)
+
+            # Evaluate against manifest
+            for abs_path, tags in manifest_entries.items():
+                if evaluate_query_ast(ast_root, abs_path, tags, precalculated_sets, app_config):
+                    final_files.add(abs_path)
+
+        except Exception as e:
+            # If it wasn't a file, and failed parsing as a query, warn the user
+            print(f"Warning: Input '{item}' did not match any files and failed as a query: {e}", file=sys.stderr)
+
+    # 3. Apply Excludes (Global exclude flag logic)
+    if exclude_patterns:
+        filtered = set()
+        for f in final_files:
+            rel_p = utils.get_relative_path_for_display(f, app_config.project_root)
+            if not any(fnmatch.fnmatch(str(rel_p), pat) for pat in exclude_patterns):
+                filtered.add(f)
+        final_files = filtered
+
+    return sorted(list(final_files))
 
 def resolve_files_by_query(
     app_config: AppConfig,
@@ -220,105 +360,6 @@ def resolve_files_by_query(
 #    if definition is None:
 #        utils.debug_print(f"Set '{set_name}' not found in definitions.")
 #    else:
-#        utils.debug_print(f"Found definition for '{set_name}': Inc='{definition[0]}', Exc='{definition[1]}'")
-#    return definition
-
-
-# --- Old resolve_context_files (Marked for removal / deprecated) ---
-def resolve_context_files(
-    app_config: AppConfig,
-    set_name: Optional[str] = None,
-    include_specs: Optional[List[str]] = None,
-    exclude_spec: Optional[str] = None
-) -> List[Path]:
-    """
-    Resolves a list of absolute file paths based on a set name or ad-hoc filter specs.
-    If multiple include_specs are provided, they are treated as OR conditions.
-    The exclude_spec is applied to the results of EACH include spec individually.
-
-    Args:
-        app_config: The application configuration containing paths.
-        set_name: The name of the pre-defined set to use.
-        include_specs: Ad-hoc include specifications (e.g., ['+tag1', '+tag2']).
-        exclude_spec: Ad-hoc exclude specification (e.g., '-tag2', '-*').
-
-    Returns:
-        A sorted list of absolute Path objects matching the criteria.
-        Returns an empty list if criteria match nothing or on error.
-    """
-    utils.debug_print(f"DEPRECATED function resolve_context_files called: set='{set_name}', inc_specs='{include_specs}', exc='{exclude_spec}'")
-    print("Warning: resolve_context_files is deprecated. Use query-based resolution.", file=sys.stderr)
-
-    # Read the manifest entries once
-    manifest_entries = manifest._read_manifest(app_config.manifest_path, app_config.project_root)
-    if not manifest_entries:
-        utils.debug_print("Manifest is empty, cannot resolve any files.")
-        return []
-
-    # Set to store the union of results from all include specs
-    final_combined_files: Set[Path] = set()
-    target_description = "Unknown target" # Default
-
-    # --- Logic Branch: Set Name or Ad-hoc Filters ---
-    if set_name:
-        # --- Using a named set ---
-        target_description = f"set '{set_name}' (Deprecated Call)"
-        all_definitions = sets._read_sets_config(app_config.sets_config_path) # Read all sets
-        definition = all_definitions.get(set_name) # Find the specific set
-        if definition is None:
-            print(f"Error: Set '{set_name}' not defined in {app_config.sets_config_path.name}.", file=sys.stderr)
-            # TODO: List available sets?
-            return [] # Return empty list if set not found
-        inc_spec_from_set, exc_spec_from_set = definition
-        utils.debug_print(f"Using definition from {target_description}: Inc='{inc_spec_from_set}', Exc='{exc_spec_from_set}'")
-
-        # Parse the single include/exclude pair from the set definition
-        inc_spec_parsed = sets._parse_set_spec(inc_spec_from_set)
-        exc_spec_parsed = sets._parse_set_spec(exc_spec_from_set)
-
-        # Process this single include/exclude pair
-        resolved_for_set = _apply_filter_logic(
-            manifest_entries,
-            inc_spec_parsed,
-            exc_spec_parsed
-        )
-        final_combined_files.update(resolved_for_set)
-
-    elif include_specs:
-        # --- Using ad-hoc include/exclude specs ---
-        inc_desc = " OR ".join([f"'{s}'" for s in include_specs])
-        target_description = f"ad-hoc filters (Inc={inc_desc}, Exc='{exclude_spec}')"
-        utils.debug_print(f"Using {target_description}")
-
-        # Parse the single exclude spec once
-        exc_spec_parsed = sets._parse_set_spec(exclude_spec)
-
-        # Iterate through each provided include spec
-        for i, current_inc_spec in enumerate(include_specs):
-             inc_spec_parsed = sets._parse_set_spec(current_inc_spec)
-             utils.debug_print(f"  Applying filter #{i+1}: Inc='{inc_spec_parsed}', Shared Exc='{exc_spec_parsed}'")
-
-             # Apply filtering for the current include spec and the SHARED exclude spec
-             resolved_for_this_spec = _apply_filter_logic(
-                 manifest_entries,
-                 inc_spec_parsed,
-                 exc_spec_parsed # Apply the same exclude rule to each include result
-             )
-             # Add the results to the combined set (union)
-             final_combined_files.update(resolved_for_this_spec)
-             utils.debug_print(f"  Result size after filter #{i+1}: {len(final_combined_files)}")
-
-    else:
-        # This case should ideally be prevented by CLI validation
-        print("Error: Cannot resolve files without a set name or include specification.", file=sys.stderr)
-        return []
-
-    # --- Sort and Return ---
-    final_list = sorted(list(final_combined_files))
-    utils.debug_print(f"Resolved {len(final_list)} unique files for {target_description}.")
-    return final_list
-
-
 def _apply_filter_logic(
     manifest_entries: Dict[Path, Set[str]],
     parsed_include_spec: str, 
@@ -404,29 +445,7 @@ def _apply_filter_logic(
 
 # --- CLI Command Implementations using New Query Logic ---
 
-def cmd_list_files(args: argparse.Namespace, app_config: AppConfig):
-    """Handles the 'list files' command using scope query."""
-    utils.debug_print(f"Running cmd_list_files with args: {args}")
 
-    # Resolve the files using the new query logic
-    resolved_files = resolve_files_by_query(
-        app_config,
-        args.scope # Pass the query string directly
-    )
-
-    # Determine header based on target
-    target_description = f"Scope Query: '{args.scope}'" # Use the scope string
-
-    print(f"--- Files Included by {target_description} ---")
-
-    if not resolved_files:
-        print("(No files match the specified scope query)")
-    else:
-        for abs_path in resolved_files:
-            display_path = utils.get_relative_path_for_display(abs_path, app_config.project_root)
-            print(display_path)
-
-    print("------------------------------------------")
 
 
 # --- Remove old resolve_context_files ---

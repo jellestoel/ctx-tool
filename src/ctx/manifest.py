@@ -201,30 +201,34 @@ def cmd_manifest_add(args: argparse.Namespace, app_config: AppConfig):
 
     # --- Stage 1: Collect Initial Potential Items (Files, Dirs, Patterns) ---
     items_to_process_input: List[str] = []
-    source_description = "" # For summary message
+    source_description = "Unified input list"
 
-    if args.pattern:
-        pattern = args.pattern
-        source_description = f"Pattern '{pattern}'"
-        utils.debug_print(f"Finding items with pattern: '{pattern}' relative to {Path.cwd()}")
-        try:
-            # Glob runs relative to CWD. We need to handle dirs/files later.
-            glob_results = glob_lib.glob(pattern, recursive=True, root_dir=Path.cwd())
+    # Handle unified 'files' argument which can be files, dirs, or globs
+    if args.files:
+        for item in args.files:
+            if any(char in item for char in ['*', '?', '[']):
+                # Treat as glob
+                utils.debug_print(f"Expanding glob pattern: '{item}'")
+                try:
+                    glob_results = glob_lib.glob(item, recursive=True, root_dir=Path.cwd())
+                    if not glob_results:
+                         print(f"Warning: Glob pattern '{item}' matched no files.", file=sys.stderr)
+                    items_to_process_input.extend(glob_results)
+                except Exception as e:
+                    print(f"Error processing glob pattern '{item}': {e}", file=sys.stderr)
+            else:
+                # Treat as explicit file/dir path
+                items_to_process_input.append(item)
+    
+    # Fallback for legacy args if any (though cli.py removed them)
+    if getattr(args, 'pattern', None):
+         try:
+            glob_results = glob_lib.glob(args.pattern, recursive=True, root_dir=Path.cwd())
             items_to_process_input.extend(glob_results)
-            print(f"{source_description} matched {len(glob_results)} item(s). Processing...")
-        except Exception as e:
-            print(f"Error processing glob pattern '{pattern}': {e}", file=sys.stderr)
-            return # Abort if pattern fails
-    elif args.files:
-        source_description = f"{len(args.files)} specific path(s)"
-        utils.debug_print(f"Processing explicit file/directory list: {args.files}")
-        items_to_process_input.extend(args.files)
-    else:
-        print("Error: No files, directories, or pattern specified for 'manifest add'.", file=sys.stderr)
-        return
+         except Exception: pass
 
     if not items_to_process_input:
-        print(f"No items found from {source_description}.")
+        print("Error: No files, directories, or patterns found to process.", file=sys.stderr)
         return
 
     # --- Stage 2: Resolve Inputs and Expand Directories ---
