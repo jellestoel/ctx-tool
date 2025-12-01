@@ -16,9 +16,12 @@ from .config import AppConfig
 
 # ---------- Inline include expansion helpers ----------
 
+# Line-based @filepath directive (whole line)
 _include_line_re = re.compile(
     r'''^(?P<indent>\s*)@(?P<raw>(?:"[^"]+"|'[^']+'|[^\s#]+)(?:#L\d+(?:-L?\d+)?)?)\s*$'''
 )
+# Embedded @@filepath@@ tokens anywhere in text (supports line slices like @@file#L1-10@@)
+_embedded_include_re = re.compile(r'@@(?P<raw>(?:[^@]|@(?!@))+?)@@')
 _slice_re = re.compile(r'#L(?P<start>\d+)(?:-L?(?P<end>\d+))?$')
 _git_diff_re = re.compile(r'^(\s*)(git\s+diff\b.*)$')
 
@@ -47,22 +50,77 @@ def _indent_block(text: str, indent: str) -> str:
         return indent
     return "".join((indent + s) if s else indent for s in lines)
 
+def _read_and_slice(abs_path: Path, start: Optional[int], end: Optional[int]) -> str:
+    """Helper to read a file and apply line slicing."""
+    try:
+        text = abs_path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        return f"[Error: file '{abs_path.name}' is not valid UTF-8]"
+    except Exception as e:
+        return f"[Error: failed to read '{abs_path.name}': {e}]"
+
+    if start is not None:
+        if start < 1:
+            start = 1
+        lines = text.splitlines(keepends=False)
+        last = len(lines)
+        end = end if end is not None else start
+        if end < start:
+            end = start
+        text = "\n".join(lines[start - 1 : min(end, last)])
+
+    return text
+
+def expand_embedded_includes(text: str, args: argparse.Namespace, app_config: AppConfig) -> str:
+    """
+    Expands @@path/to/file@@ tokens found anywhere in the text.
+    These are expanded IN-PLACE, without START/END markers, and stripped of trailing whitespace.
+    Useful for mid-sentence file content insertion.
+    """
+    if not text:
+        return text
+
+    restrict_to_root = not getattr(args, "allow_outside_root", False)
+
+    def replace_match(match):
+        raw_target = match.group('raw')
+        try:
+            target_path_str, start, end = _parse_include_target(raw_target)
+            abs_path = _resolve_include_path(target_path_str, app_config)
+
+            if restrict_to_root and app_config.project_root:
+                try:
+                    abs_path.relative_to(app_config.project_root)
+                except ValueError:
+                    return f"[Error: Skipping include outside project root: {raw_target}]"
+
+            content = _read_and_slice(abs_path, start, end)
+            return content.strip()  # Strip for inline/embedded usage
+        except Exception as e:
+            return f"[Error expanding @@{raw_target}@@: {e}]"
+
+    return _embedded_include_re.sub(replace_match, text)
+
 def expand_inline_includes(prompt_text: str, args: argparse.Namespace, app_config: AppConfig) -> str:
+    """
+    Expands @path/to/file lines (whole line directives with START/END markers).
+    Note: @@filepath@@ embedded includes are handled separately by expand_embedded_includes().
+    """
     if not prompt_text:
         return prompt_text
     restrict_to_root = not getattr(args, "allow_outside_root", False)
     wrap_markers = not getattr(args, "no_include_markers", False)
     out_lines: List[str] = []
     for line in prompt_text.splitlines(keepends=True):
-        # Escape: only treat '@@...' as escape if removing one '@' yields a valid include line
-        if line.lstrip().startswith('@@'):
-            indent_len = len(line) - len(line.lstrip())
+        # Escape: '@@@file' at line start -> output '@@file' literally (triple @ -> double @)
+        # This allows escaping embedded includes if needed
+        stripped = line.lstrip()
+        if stripped.startswith('@@@') and not stripped.startswith('@@@@'):
+            indent_len = len(line) - len(stripped)
             indent = line[:indent_len]
-            rest = line[indent_len:]
-            candidate = indent + rest[1:]
-            if _include_line_re.match(candidate):
-                out_lines.append(candidate)
-                continue
+            rest = stripped[1:]  # Remove one @
+            out_lines.append(indent + rest)
+            continue
         m = _include_line_re.match(line)
         if not m:
             out_lines.append(line)
@@ -152,6 +210,23 @@ def expand_inline_git_diffs(text: str, args: argparse.Namespace, app_config: App
     return "".join(out_lines)
 
 
+def process_full_expansion(text: str, args: argparse.Namespace, app_config: AppConfig) -> str:
+    """
+    Main entry point to expand all directives:
+    1. @@embedded@@ inline includes (no markers, stripped)
+    2. @line includes (with START/END markers)
+    3. git diff commands (if enabled)
+    """
+    if not text:
+        return text
+    # 1. Expand embedded @@filepath@@ tokens first
+    expanded = expand_embedded_includes(text, args, app_config)
+    # 2. Expand line-based @filepath directives
+    expanded = expand_inline_includes(expanded, args, app_config)
+    # 3. Expand git diffs (if enabled)
+    expanded = expand_inline_git_diffs(expanded, args, app_config)
+    return expanded
+
 
 def cmd_raw_expand(args: argparse.Namespace, app_config: AppConfig):
     """Expand @-includes (and optionally 'git diff' lines) inside a template file."""
@@ -178,10 +253,9 @@ def cmd_raw_expand(args: argparse.Namespace, app_config: AppConfig):
         except Exception:
             # Fallback to empty if something unexpected happens during stdin handling
             template_text = ""
-    # Expand includes
-    expanded = expand_inline_includes(template_text, args, app_config)
-    # Expand commands (git diff)
-    expanded = expand_inline_git_diffs(expanded, args, app_config)
+
+    # Process all expansions
+    expanded = process_full_expansion(template_text, args, app_config)
     # Print to stdout
     print(expanded, end="")
     # Optionally write to file

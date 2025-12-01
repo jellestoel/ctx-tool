@@ -115,7 +115,7 @@ def run_unified_prompt(args, config):
     # 1. Get context
     files = context.resolve_hybrid_inputs(config, args.inputs, args.global_excludes)
     context_str, _, _ = buffer.build_buffer_content(files, config)
-    
+
     # 2. Get Prompt text
     prompt = args.prompt_message
     if not prompt:
@@ -126,8 +126,18 @@ def run_unified_prompt(args, config):
              try:
                 prompt = input("Prompt: ")
              except: prompt = ""
-    
-    # 3. Output
+
+    # 3. Expand the prompt text (Handle @file and @@file@@)
+    if prompt:
+        # Ensure args has the flags required by raw.py logic (defaults for prompt command)
+        if not hasattr(args, 'allow_outside_root'): args.allow_outside_root = False
+        if not hasattr(args, 'no_include_markers'): args.no_include_markers = False
+        if not hasattr(args, 'run_git_diff'): args.run_git_diff = False
+        if not hasattr(args, 'no_command_markers'): args.no_command_markers = False
+
+        prompt = raw.process_full_expansion(prompt, args, config)
+
+    # 4. Output
     print("--- PROMPT ---")
     print(prompt)
     print("\n--- CONTEXT ---")
