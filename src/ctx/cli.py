@@ -83,7 +83,12 @@ def setup_parser(app_config=None) -> argparse.ArgumentParser:
 
     # UTILS
     p_expand = subparsers.add_parser("expand", help="Expand @includes in a template file.")
-    p_expand.add_argument("file", nargs="?")
+    p_expand.add_argument("template_file", nargs="?", help="Template file to expand (reads from stdin if not provided).")
+    p_expand.add_argument("-o", "--output", dest="output_file", help="Write output to file.")
+    p_expand.add_argument("-c", "--copy", dest="copy_to_clipboard", action="store_true", help="Copy output to clipboard.")
+    p_expand.add_argument("--run-diff", dest="run_git_diff", action="store_true", help="Execute 'git diff' commands found in template.")
+    p_expand.add_argument("--no-markers", dest="no_include_markers", action="store_true", help="Do not wrap includes in START/END markers.")
+    p_expand.add_argument("--allow-outside", dest="allow_outside_root", action="store_true", help="Allow including files outside project root.")
     p_expand.set_defaults(func=raw.cmd_raw_expand)
 
     return parser

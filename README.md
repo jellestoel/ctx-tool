@@ -74,8 +74,14 @@ ctx copy "path:src/**/* AND NOT path:src/legacy/*"
 Wrap your context with a custom prompt message.
 
 ```bash
-# Ask LLM to refactor a file
+# Inline prompt with -m flag
 ctx prompt src/main.py -m "Refactor this code to be more modular"
+
+# Interactive prompt (will ask for input)
+ctx prompt src/auth/*.py
+
+# Pipe prompt from another command
+echo "Explain this code" | ctx prompt src/main.py
 ```
 
 ### 5. Templating
@@ -84,15 +90,33 @@ Use `@include` directives in a file to dynamically construct context.
 **template.md:**
 ```markdown
 Here is the database schema:
-@include src/models.py
+@src/models.py
 
 And the API routes:
-@include src/routes.py
+@src/routes.py
+
+Only the auth function:
+@src/auth.py#L10-L25
 ```
 
 ```bash
 # Expand the template
 ctx expand template.md
+
+# Expand and copy to clipboard
+ctx expand template.md -c
+
+# Expand and write to file
+ctx expand template.md -o output.md
+
+# Include files outside project root
+ctx expand template.md --allow-outside
+
+# Strip START/END markers from output
+ctx expand template.md --no-markers
+
+# Execute git diff commands in template
+ctx expand template.md --run-diff
 ```
 
 ## Core Concepts
@@ -144,7 +168,14 @@ ctx copy set:backend
 - **`ctx set list`**: List defined sets.
 
 ### Utilities
-- **`ctx expand <file>`**: Process a template file, expanding `@include` directives.
+- **`ctx expand [file]`**: Process a template file, expanding `@` include directives.
+
+  *Options:*
+  - `-o, --output <file>`: Write expanded output to file.
+  - `-c, --copy`: Copy expanded output to clipboard.
+  - `--run-diff`: Execute `git diff` commands found in template.
+  - `--no-markers`: Omit START/END markers around included content.
+  - `--allow-outside`: Allow including files outside project root.
 
 ## Query Language Reference
 
