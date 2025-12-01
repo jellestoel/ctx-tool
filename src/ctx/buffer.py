@@ -9,6 +9,7 @@ from . import utils
 from . import config
 from .config import AppConfig
 from . import context
+from . import raw
 
 
 # --- Command Implementations ---
@@ -116,32 +117,49 @@ def cmd_copy(args: argparse.Namespace, app_config: AppConfig):
             print(f"Additionally, failed to write buffer to temp file {app_config.temp_buffer_path}: {e}", file=sys.stderr)
 
 
-def build_context_buffer(file_paths: List[str], root_path: Optional[Path] = None) -> str:
+def build_context_buffer(file_paths: List[str], root_path: Optional[Path] = None, app_config: Optional[AppConfig] = None) -> str:
     """
     Reads a list of files and concatenates their content into a single string,
     with header/footer markers for each file. Skips missing files and warns.
-    
+
+    Expands @@filepath@@ tokens found in file contents (inline file references).
+
     Args:
         file_paths: List of file paths (strings or Path objects) to include.
         root_path: Optional root directory to resolve relative paths against.
-    
+        app_config: Optional app config for expansion (uses root_path if not provided).
+
     Returns:
         The formatted context buffer string.
     """
     buffer_lines: List[str] = []
-    
+
+    # Create a minimal config for expansion if not provided
+    if app_config is None and root_path is not None:
+        app_config = AppConfig(
+            project_root=root_path,
+            ctx_dir=None,
+            manifest_path=None,
+            sets_config_path=None,
+            temp_buffer_path=None,
+            debug_enabled=False
+        )
+
+    # Args for expansion - allow outside root for context file references
+    expand_args = argparse.Namespace(allow_outside_root=True)
+
     utils.debug_print(f"Building buffer from {len(file_paths)} files.")
-    
+
     for filepath_str in file_paths:
         filepath = Path(filepath_str)
         if root_path and not filepath.is_absolute():
             abs_filepath = (root_path / filepath).resolve(strict=False)
         else:
             abs_filepath = filepath.resolve(strict=False) if not filepath.is_absolute() else filepath
-        
+
         # Use filepath_str for display to maintain relative paths when possible
         display_path = filepath_str
-        
+
         try:
             if not abs_filepath.is_file():
                 if not abs_filepath.exists():
@@ -149,10 +167,14 @@ def build_context_buffer(file_paths: List[str], root_path: Optional[Path] = None
                 else:
                     print(f"Warning: Skipping non-file path during buffer build: {display_path}", file=sys.stderr)
                 continue
-            
+
             # Read file content
             content = abs_filepath.read_text(encoding='utf-8')
-            
+
+            # Expand @@filepath@@ tokens in the content
+            if app_config is not None and '@@' in content:
+                content = raw.expand_embedded_includes(content, expand_args, app_config)
+
             # Add formatted content to buffer
             buffer_lines.append(f"--- START: {display_path} ---")
             buffer_lines.append(content)
@@ -205,8 +227,8 @@ def build_buffer_content(
         display_path = utils.get_relative_path_for_display(abs_filepath, app_config.project_root)
         file_paths_str.append(str(display_path))
     
-    # Use the new utility function
-    buffer_content = build_context_buffer(file_paths_str, app_config.project_root)
+    # Use the new utility function (pass app_config for @@...@@ expansion)
+    buffer_content = build_context_buffer(file_paths_str, app_config.project_root, app_config)
     
     # Count the files that were included and skipped
     # This is a simple heuristic based on the START/END markers
