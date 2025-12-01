@@ -9,6 +9,7 @@ import argparse
 # Relative imports from within the ctx package
 from . import utils
 from . import config
+from . import main as main_module
 from .config import AppConfig # Import the config holder
 
 
@@ -193,6 +194,7 @@ def _update_manifest(manifest_path: Path, project_root: Optional[Path], updates:
 def cmd_manifest_add(args: argparse.Namespace, app_config: AppConfig):
     """Handles the 'manifest add' command, including directory recursion."""
     utils.debug_print(f"Running cmd_manifest_add with args: {args}")
+    main_module.ensure_ctx_dir(app_config)
 
     tags_to_apply: Set[str] = set()
     if args.tags:
@@ -210,7 +212,7 @@ def cmd_manifest_add(args: argparse.Namespace, app_config: AppConfig):
                 # Treat as glob
                 utils.debug_print(f"Expanding glob pattern: '{item}'")
                 try:
-                    glob_results = glob_lib.glob(item, recursive=True, root_dir=Path.cwd())
+                    glob_results = glob_lib.glob(str(Path.cwd() / item), recursive=True)
                     if not glob_results:
                          print(f"Warning: Glob pattern '{item}' matched no files.", file=sys.stderr)
                     items_to_process_input.extend(glob_results)
@@ -223,7 +225,7 @@ def cmd_manifest_add(args: argparse.Namespace, app_config: AppConfig):
     # Fallback for legacy args if any (though cli.py removed them)
     if getattr(args, 'pattern', None):
          try:
-            glob_results = glob_lib.glob(args.pattern, recursive=True, root_dir=Path.cwd())
+            glob_results = glob_lib.glob(str(Path.cwd() / args.pattern), recursive=True)
             items_to_process_input.extend(glob_results)
          except Exception: pass
 
@@ -342,6 +344,7 @@ def cmd_manifest_add(args: argparse.Namespace, app_config: AppConfig):
 def cmd_manifest_list(args: argparse.Namespace, app_config: AppConfig):
     """Handles the 'manifest list' command."""
     utils.debug_print(f"Running cmd_manifest_list with args: {args}")
+    main_module.ensure_ctx_dir(app_config)
 
     # Read all entries first
     all_entries = _read_manifest(app_config.manifest_path, app_config.project_root)
@@ -429,6 +432,7 @@ def cmd_manifest_list(args: argparse.Namespace, app_config: AppConfig):
 def cmd_manifest_remove(args: argparse.Namespace, app_config: AppConfig):
     """Handles the 'manifest remove' command."""
     utils.debug_print(f"Running cmd_manifest_remove with args: {args}")
+    main_module.ensure_ctx_dir(app_config)
 
     files_or_patterns_to_remove = args.files_or_patterns # This is a list
     if not files_or_patterns_to_remove:
@@ -613,6 +617,7 @@ def _find_manifest_files_by_spec(
 def cmd_manifest_tag(args: argparse.Namespace, app_config: AppConfig):
     """Handles the 'manifest tag' command."""
     utils.debug_print(f"Running cmd_manifest_tag with args: {args}")
+    main_module.ensure_ctx_dir(app_config)
 
     tags_to_add_list = args.tags_to_add # This is a list from nargs='+'
     if not tags_to_add_list:
@@ -705,6 +710,7 @@ def cmd_manifest_tag(args: argparse.Namespace, app_config: AppConfig):
 def cmd_manifest_untag(args: argparse.Namespace, app_config: AppConfig):
     """Handles the 'manifest untag' command."""
     utils.debug_print(f"Running cmd_manifest_untag with args: {args}")
+    main_module.ensure_ctx_dir(app_config)
 
     tags_to_remove_list = args.tags_to_remove # This is a list from nargs='+'
     if not tags_to_remove_list:

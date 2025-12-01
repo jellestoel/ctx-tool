@@ -202,16 +202,16 @@ def resolve_hybrid_inputs(
 
         # B. Is it a Glob pattern?
         # We assume if it contains *, ?, or [] it's a glob, OR if it matches files on disk
-        # Use root_dir to glob relative to project root
-        root_dir_arg = app_config.project_root if app_config.project_root else None
-        glob_results = glob.glob(item, recursive=True, root_dir=root_dir_arg)
-        
+        # Prepend project root to pattern for Python 3.9 compatibility (root_dir requires 3.10+)
+        if app_config.project_root:
+            glob_pattern = str(app_config.project_root / item)
+        else:
+            glob_pattern = item
+        glob_results = glob.glob(glob_pattern, recursive=True)
+
         if glob_results:
             for gp in glob_results:
-                if app_config.project_root:
-                    p = (app_config.project_root / gp).resolve()
-                else:
-                    p = Path(gp).resolve()
+                p = Path(gp).resolve()
                 
                 if p.is_file():
                     final_files.add(p)

@@ -49,8 +49,8 @@ def build():
     output_file = dist_dir / "ctx"
     print(f"Creating zipapp at {output_file}...")
     
-    # The shebang requested by the user
-    interpreter = "/usr/bin/env -S uv run --script"
+    # Standard Python interpreter for portability
+    interpreter = "/usr/bin/env python3"
     
     zipapp.create_archive(
         source=build_dir,

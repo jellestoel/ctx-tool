@@ -8,6 +8,7 @@ import argparse
 # Relative imports
 from . import utils
 from . import config
+from . import main as main_module
 from .config import AppConfig
 
 
@@ -178,6 +179,7 @@ def ensure_default_sets(sets_config_path: Path):
 def cmd_set_define(args: argparse.Namespace, app_config: AppConfig):
     """Handles the 'set define' command."""
     utils.debug_print(f"Running cmd_set_define with args: {args}")
+    main_module.ensure_ctx_dir(app_config)
 
     set_name = args.name
     if not set_name or set_name.isspace() or set_name == config.TEMP_TAG_SET_NAME:
@@ -216,6 +218,7 @@ def cmd_set_define(args: argparse.Namespace, app_config: AppConfig):
 def cmd_set_list(args: argparse.Namespace, app_config: AppConfig):
     """Handles the 'set list' command."""
     utils.debug_print("Running cmd_set_list")
+    main_module.ensure_ctx_dir(app_config)
 
     definitions = _read_sets_config(app_config.sets_config_path)
 
@@ -241,6 +244,7 @@ def cmd_set_list(args: argparse.Namespace, app_config: AppConfig):
 def cmd_set_remove(args: argparse.Namespace, app_config: AppConfig):
     """Handles the 'set remove' command."""
     utils.debug_print(f"Running cmd_set_remove with args: {args}")
+    main_module.ensure_ctx_dir(app_config)
 
     set_name_to_remove = args.name
 
