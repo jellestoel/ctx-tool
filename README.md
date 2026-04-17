@@ -33,7 +33,21 @@ pipx install git+https://github.com/yourusername/ctx-tool
 ```
 
 ### Option 3: Build from Source
-If you want to build the executable yourself:
+If you want to build the standalone executable yourself:
+
+```bash
+# Clone the repository
+git clone https://github.com/yourusername/ctx-tool && cd ctx-tool
+
+# Install dependencies (needed for vendoring into zipapp)
+pip install pyparsing
+
+# Build the standalone zipapp
+python scripts/build.py
+
+# Copy to your PATH
+cp dist/ctx ~/.local/bin/
+```
 
 ## Usage
 
