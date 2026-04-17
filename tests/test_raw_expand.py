@@ -52,7 +52,9 @@ def test_escape_does_not_expand(tmp_path: Path):
     tpl = "@@a.txt\n"
     args = argparse.Namespace(allow_outside_root=False, no_include_markers=False)
     out = raw.expand_inline_includes(tpl, args, app)
-    assert out == "@a.txt\n"  # literal line preserved
+    # `@@a.txt` is not a well-formed @@...@@ embedded include (no closing) and
+    # is not a valid @include line either — it must be preserved verbatim.
+    assert out == "@@a.txt\n"
     assert "--- START:" not in out
 
 

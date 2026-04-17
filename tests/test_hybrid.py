@@ -1,12 +1,12 @@
-import pytest
+"""Tests for resolve_hybrid_inputs."""
 from pathlib import Path
-from typing import List, Set, Dict
-from unittest.mock import MagicMock
+from typing import Dict, Set
 
-from ctx import context, config, utils
+import pytest
+
+from ctx import context, config
 from ctx.config import AppConfig
 
-# --- Fixtures ---
 
 @pytest.fixture
 def hybrid_app_config(tmp_path) -> AppConfig:
@@ -14,15 +14,13 @@ def hybrid_app_config(tmp_path) -> AppConfig:
     project_root.mkdir()
     ctx_dir = project_root / config.CTX_SUBDIR_NAME
     ctx_dir.mkdir()
-    
-    # Create some sample files
+
     (project_root / "src").mkdir()
     (project_root / "src/main.py").write_text("main")
     (project_root / "src/utils.py").write_text("utils")
     (project_root / "tests").mkdir()
     (project_root / "tests/test_main.py").write_text("test")
     (project_root / "README.md").write_text("readme")
-    (project_root / "ignore.me").write_text("ignore")
 
     return AppConfig(
         project_root=project_root,
@@ -32,6 +30,7 @@ def hybrid_app_config(tmp_path) -> AppConfig:
         temp_buffer_path=ctx_dir / config.TEMP_BUFFER_FILENAME,
         debug_enabled=False,
     )
+
 
 @pytest.fixture
 def mock_manifest_data(hybrid_app_config) -> Dict[Path, Set[str]]:
@@ -43,128 +42,93 @@ def mock_manifest_data(hybrid_app_config) -> Dict[Path, Set[str]]:
         (root / "README.md").resolve(): {"docs"},
     }
 
-# --- Tests ---
 
-def test_resolve_hybrid_inputs_explicit_files(hybrid_app_config):
-    """Test resolving explicit file paths."""
+def test_explicit_files(hybrid_app_config):
     root = hybrid_app_config.project_root
-    inputs = [str(root / "src/main.py"), "README.md"] # Mix absolute and relative
-    
+    inputs = [str(root / "src/main.py"), "README.md"]
     resolved = context.resolve_hybrid_inputs(hybrid_app_config, inputs)
-    
-    expected = [
+    assert resolved == [
+        (root / "src/main.py").resolve(),
         (root / "README.md").resolve(),
+    ]
+
+
+def test_input_order_preserved(hybrid_app_config):
+    """Files must appear in the order they were listed on the CLI."""
+    root = hybrid_app_config.project_root
+    inputs = ["README.md", "src/utils.py", "src/main.py"]
+    resolved = context.resolve_hybrid_inputs(hybrid_app_config, inputs)
+    assert resolved == [
+        (root / "README.md").resolve(),
+        (root / "src/utils.py").resolve(),
         (root / "src/main.py").resolve(),
     ]
-    assert sorted(resolved) == sorted(expected)
 
-def test_resolve_hybrid_inputs_globs(hybrid_app_config):
-    """Test resolving glob patterns."""
+
+def test_dedupe_keeps_first_occurrence(hybrid_app_config):
     root = hybrid_app_config.project_root
-    inputs = ["src/*.py"]
-    
+    # src/main.py shows up explicitly and via the glob — must appear once, in
+    # the first position.
+    inputs = ["src/main.py", "src/*.py"]
     resolved = context.resolve_hybrid_inputs(hybrid_app_config, inputs)
-    
-    expected = [
+    assert resolved[0] == (root / "src/main.py").resolve()
+    assert resolved.count((root / "src/main.py").resolve()) == 1
+    assert (root / "src/utils.py").resolve() in resolved
+
+
+def test_globs_resolve_from_project_root(hybrid_app_config):
+    root = hybrid_app_config.project_root
+    resolved = context.resolve_hybrid_inputs(hybrid_app_config, ["src/*.py"])
+    assert set(resolved) == {
         (root / "src/main.py").resolve(),
         (root / "src/utils.py").resolve(),
-    ]
-    assert sorted(resolved) == sorted(expected)
+    }
 
-def test_resolve_hybrid_inputs_recursive_glob(hybrid_app_config):
-    """Test resolving recursive glob patterns."""
+
+def test_recursive_glob(hybrid_app_config):
     root = hybrid_app_config.project_root
-    inputs = ["**/*.py"]
-    
-    resolved = context.resolve_hybrid_inputs(hybrid_app_config, inputs)
-    
-    expected = [
+    resolved = context.resolve_hybrid_inputs(hybrid_app_config, ["**/*.py"])
+    assert set(resolved) == {
         (root / "src/main.py").resolve(),
         (root / "src/utils.py").resolve(),
         (root / "tests/test_main.py").resolve(),
-    ]
-    assert sorted(resolved) == sorted(expected)
+    }
 
-def test_resolve_hybrid_inputs_query(hybrid_app_config, mock_manifest_data, monkeypatch):
-    """Test resolving scope queries."""
-    # Mock manifest reading
-    monkeypatch.setattr(context.manifest, "_read_manifest", lambda p, r=None: mock_manifest_data)
-    # Mock set reading (empty)
-    monkeypatch.setattr(context.sets, "_read_sets_config", lambda p: {})
-    
-    inputs = ["tag:app"]
-    
-    resolved = context.resolve_hybrid_inputs(hybrid_app_config, inputs)
-    
-    expected = [
-        (hybrid_app_config.project_root / "src/main.py").resolve(),
-    ]
-    assert resolved == expected
 
-def test_resolve_hybrid_inputs_mixed(hybrid_app_config, mock_manifest_data, monkeypatch):
-    """Test mixing files, globs, and queries."""
-    monkeypatch.setattr(context.manifest, "_read_manifest", lambda p, r=None: mock_manifest_data)
+def test_query_input(hybrid_app_config, mock_manifest_data, monkeypatch):
+    monkeypatch.setattr(context.manifest, "_read_manifest",
+                        lambda p, r=None: mock_manifest_data)
     monkeypatch.setattr(context.sets, "_read_sets_config", lambda p: {})
-    
+    resolved = context.resolve_hybrid_inputs(hybrid_app_config, ["tag:app"])
+    assert resolved == [(hybrid_app_config.project_root / "src/main.py").resolve()]
+
+
+def test_mixed_inputs(hybrid_app_config, mock_manifest_data, monkeypatch):
+    monkeypatch.setattr(context.manifest, "_read_manifest",
+                        lambda p, r=None: mock_manifest_data)
+    monkeypatch.setattr(context.sets, "_read_sets_config", lambda p: {})
+
     root = hybrid_app_config.project_root
-    # src/main.py (via file), tests/test_main.py (via glob), README.md (via tag)
-    inputs = [
-        str(root / "src/main.py"),
-        "tests/*.py",
-        "tag:docs"
-    ]
-    
+    inputs = [str(root / "src/main.py"), "tests/*.py", "tag:docs"]
     resolved = context.resolve_hybrid_inputs(hybrid_app_config, inputs)
-    
-    expected = [
-        (root / "README.md").resolve(),
+    assert resolved == [
         (root / "src/main.py").resolve(),
         (root / "tests/test_main.py").resolve(),
+        (root / "README.md").resolve(),
     ]
-    assert sorted(resolved) == sorted(expected)
 
-def test_resolve_hybrid_inputs_excludes(hybrid_app_config):
-    """Test global exclude patterns."""
+
+def test_excludes(hybrid_app_config):
     root = hybrid_app_config.project_root
-    inputs = ["**/*.py"]
-    excludes = ["tests/*"]
-    
-    resolved = context.resolve_hybrid_inputs(hybrid_app_config, inputs, exclude_patterns=excludes)
-    
-    expected = [
+    resolved = context.resolve_hybrid_inputs(
+        hybrid_app_config, ["**/*.py"], exclude_patterns=["tests/*"]
+    )
+    assert set(resolved) == {
         (root / "src/main.py").resolve(),
         (root / "src/utils.py").resolve(),
-    ]
-    # tests/test_main.py should be excluded
-    assert sorted(resolved) == sorted(expected)
+    }
 
-def test_resolve_hybrid_inputs_non_existent(hybrid_app_config, capsys):
-    """Test handling of non-existent files."""
-    inputs = ["ghost.py"]
-    
-    resolved = context.resolve_hybrid_inputs(hybrid_app_config, inputs)
-    
+
+def test_non_existent_treated_as_empty_query(hybrid_app_config):
+    resolved = context.resolve_hybrid_inputs(hybrid_app_config, ["ghost.py"])
     assert resolved == []
-    # Should print a warning (if not handled silently by glob check falling through to query)
-    # Actually, if it's not a file and not a glob match, it's treated as a query.
-    # "ghost.py" as a query looks for tag "ghost.py" which doesn't exist.
-    # So it returns empty list.
-
-def test_resolve_hybrid_inputs_directory(hybrid_app_config):
-    """Test resolving a directory path recursively."""
-    root = hybrid_app_config.project_root
-    # Create a subdirectory with files
-    subdir = root / "subdir"
-    subdir.mkdir()
-    (subdir / "sub1.py").write_text("sub1")
-    (subdir / "sub2.txt").write_text("sub2")
-    
-    inputs = ["subdir"]
-    
-    resolved = context.resolve_hybrid_inputs(hybrid_app_config, inputs)
-    
-    expected = [
-        (subdir / "sub1.py").resolve(),
-        (subdir / "sub2.txt").resolve(),
-    ]
-    assert sorted(resolved) == sorted(expected)

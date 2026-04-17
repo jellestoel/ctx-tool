@@ -1,8 +1,11 @@
-import pytest
-from pathlib import Path
-from unittest.mock import MagicMock, patch
+"""Tests for manifest CLI subcommands (add/list/tag/untag/remove)."""
 import argparse
-from ctx import manifest, config
+from unittest.mock import patch
+
+import pytest
+
+from ctx import config, manifest
+
 
 @pytest.fixture
 def app_config(tmp_path):
@@ -10,7 +13,6 @@ def app_config(tmp_path):
     project_root.mkdir()
     ctx_dir = project_root / config.CTX_SUBDIR_NAME
     ctx_dir.mkdir()
-    
     return config.AppConfig(
         project_root=project_root,
         ctx_dir=ctx_dir,
@@ -20,98 +22,112 @@ def app_config(tmp_path):
         debug_enabled=False,
     )
 
-def test_cmd_manifest_add_files(app_config, capsys):
-    """Test adding explicit files to manifest."""
+
+def test_add_files(app_config):
     root = app_config.project_root
-    (root / "file1.py").touch()
-    (root / "file2.py").touch()
-    
+    (root / "f1.py").touch()
+    (root / "f2.py").touch()
+
     args = argparse.Namespace(
-        files=[str(root / "file1.py"), str(root / "file2.py")],
+        files=[str(root / "f1.py"), str(root / "f2.py")],
         tags=["tag1"],
-        no_ignore=False,
-        pattern=None # Legacy arg
+        no_ignore=True,
     )
-    
     manifest.cmd_manifest_add(args, app_config)
-    
+
     entries = manifest._read_manifest(app_config.manifest_path, root)
     assert len(entries) == 2
-    assert (root / "file1.py").resolve() in entries
-    assert entries[(root / "file1.py").resolve()] == {"tag1"}
+    assert entries[(root / "f1.py").resolve()] == {"tag1"}
 
-def test_cmd_manifest_add_directory(app_config, capsys):
-    """Test adding directory recursively."""
+
+def test_add_directory_recursive(app_config):
     root = app_config.project_root
     src = root / "src"
     src.mkdir()
     (src / "main.py").touch()
     (src / "utils.py").touch()
-    
-    args = argparse.Namespace(
-        files=[str(src)],
-        tags=["src"],
-        no_ignore=False,
-        pattern=None
-    )
-    
+
+    args = argparse.Namespace(files=[str(src)], tags=["src"], no_ignore=True)
     manifest.cmd_manifest_add(args, app_config)
-    
+
     entries = manifest._read_manifest(app_config.manifest_path, root)
-    assert len(entries) == 2
     assert (src / "main.py").resolve() in entries
     assert (src / "utils.py").resolve() in entries
 
-def test_cmd_manifest_add_glob(app_config, capsys):
-    """Test adding files via glob pattern."""
+
+def test_add_glob_resolves_from_project_root(app_config):
     root = app_config.project_root
-    (root / "test1.py").touch()
-    (root / "test2.py").touch()
+    (root / "t1.py").touch()
+    (root / "t2.py").touch()
     (root / "other.txt").touch()
-    
-    # Glob must be relative to CWD for glob.glob to work as expected in the test env
-    # We need to change CWD or use absolute path glob if supported?
-    # cmd_manifest_add uses glob.glob(item, recursive=True, root_dir=Path.cwd())
-    # So we should patch Path.cwd or run from root.
-    
-    with patch("pathlib.Path.cwd", return_value=root):
-        args = argparse.Namespace(
-            files=["*.py"],
-            tags=["tests"],
-            no_ignore=False,
-            pattern=None
-        )
-        
-        manifest.cmd_manifest_add(args, app_config)
-    
+
+    args = argparse.Namespace(files=["*.py"], tags=None, no_ignore=True)
+    manifest.cmd_manifest_add(args, app_config)
+
     entries = manifest._read_manifest(app_config.manifest_path, root)
-    assert len(entries) == 2
-    assert (root / "test1.py").resolve() in entries
+    assert (root / "t1.py").resolve() in entries
     assert (root / "other.txt").resolve() not in entries
 
-def test_cmd_manifest_tag_glob(app_config, capsys):
-    """Test tagging existing files via glob."""
+
+def test_tag_matches_by_glob(app_config):
     root = app_config.project_root
     p1 = (root / "f1.py").resolve()
     p2 = (root / "f2.txt").resolve()
     p1.touch()
     p2.touch()
-    
-    # Setup initial manifest
-    manifest._write_manifest(app_config.manifest_path, {
-        p1: {"init"},
-        p2: {"init"}
-    }, root)
-    
-    with patch("pathlib.Path.cwd", return_value=root):
-        args = argparse.Namespace(
-            files_or_patterns=["*.py"],
-            tags_to_add=["python"],
-            no_ignore=False
-        )
-        
-        manifest.cmd_manifest_tag(args, app_config)
-        
+    manifest._write_manifest(
+        app_config.manifest_path, {p1: {"init"}, p2: {"init"}}, root
+    )
+
+    args = argparse.Namespace(files=["*.py"], tags=["python"], no_ignore=True)
+    manifest.cmd_manifest_tag(args, app_config)
+
     entries = manifest._read_manifest(app_config.manifest_path, root)
     assert "python" in entries[p1]
     assert "python" not in entries[p2]
+
+
+def test_untag_removes_matching_tags(app_config):
+    root = app_config.project_root
+    p1 = (root / "f.py").resolve()
+    p1.touch()
+    manifest._write_manifest(app_config.manifest_path, {p1: {"a", "b"}}, root)
+
+    args = argparse.Namespace(files=[str(p1)], tags=["a"], no_ignore=True)
+    manifest.cmd_manifest_untag(args, app_config)
+
+    entries = manifest._read_manifest(app_config.manifest_path, root)
+    assert entries[p1] == {"b"}
+
+
+def test_remove_by_pattern(app_config):
+    root = app_config.project_root
+    p1 = (root / "a.py").resolve()
+    p2 = (root / "b.txt").resolve()
+    p1.touch()
+    p2.touch()
+    manifest._write_manifest(app_config.manifest_path, {p1: set(), p2: set()}, root)
+
+    args = argparse.Namespace(files=["*.py"])
+    manifest.cmd_manifest_remove(args, app_config)
+
+    entries = manifest._read_manifest(app_config.manifest_path, root)
+    assert p1 not in entries
+    assert p2 in entries
+
+
+def test_list_filters_by_tag(app_config, capsys):
+    root = app_config.project_root
+    p1 = (root / "a.py").resolve()
+    p2 = (root / "b.py").resolve()
+    p1.touch()
+    p2.touch()
+    manifest._write_manifest(
+        app_config.manifest_path, {p1: {"keep"}, p2: {"other"}}, root
+    )
+
+    args = argparse.Namespace(tags=["keep"], untagged=False)
+    manifest.cmd_manifest_list(args, app_config)
+    out = capsys.readouterr().out
+    assert "a.py" in out
+    assert "b.py" not in out

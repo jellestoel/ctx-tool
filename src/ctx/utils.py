@@ -9,6 +9,18 @@ from typing import Set, Optional, Tuple, List, Dict
 # Import DEBUG_ENABLED from config
 from .config import DEBUG_ENABLED, PROJECT_ROOT_MARKER, CTX_SUBDIR_NAME
 
+# --- Default ignore set (shared across discovery paths) ---
+DEFAULT_IGNORE_DIRS = frozenset({
+    ".git", ".ctx", "__pycache__", "node_modules", ".DS_Store",
+    ".venv", "venv", ".mypy_cache", ".pytest_cache", ".ruff_cache",
+})
+
+
+def has_ignored_part(rel_parts) -> bool:
+    """True if any path component is in DEFAULT_IGNORE_DIRS."""
+    return any(part in DEFAULT_IGNORE_DIRS for part in rel_parts)
+
+
 # --- Debugging ---
 def debug_print(*args, **kwargs):
     """Prints debug messages only if CTX_DEBUG=1 environment variable is set."""
@@ -93,23 +105,27 @@ def resolve_manifest_path(stored_path_str: str, project_root: Optional[Path]) ->
 
 
 # --- Project Root Finding ---
-def find_project_root() -> Optional[Path]:
+def find_project_root(start: Optional[Path] = None) -> Optional[Path]:
     """
-    Finds the project root containing .git or .ctx-root, searching upwards.
+    Finds the project root containing .git (dir or file, for worktrees) or .ctx-root.
+    Searches upwards starting from `start` (defaults to CWD).
     Returns the Path object of the root directory or None if not found.
     """
-    current_dir = Path.cwd()
-    d = current_dir
+    d = (start if start is not None else Path.cwd()).resolve()
     while True:
-        if (d / ".git").is_dir() or (d / PROJECT_ROOT_MARKER).is_file():
+        git_path = d / ".git"
+        if git_path.is_dir() or git_path.is_file():
             debug_print(f"Project root found at: {d}")
-            return d # Found marker, this is the root
+            return d
+        if (d / PROJECT_ROOT_MARKER).is_file():
+            debug_print(f"Project root found at: {d}")
+            return d
 
-        if d == d.parent: # Check if we have reached the filesystem root
+        if d == d.parent:
             debug_print("Reached filesystem root without finding project root marker.")
-            return None # Reached root, marker not found
+            return None
 
-        d = d.parent # Move up one directory
+        d = d.parent
 
 # --- Git Integration ---
 _git_executable_path: Optional[str] = None
@@ -131,14 +147,14 @@ def _check_git_availability(project_root: Optional[Path]):
 
     if project_root and _git_executable_path:
         if project_root not in _is_git_repo_checked:
-            git_dir = project_root / ".git"
-            is_repo = git_dir.is_dir()
+            git_path = project_root / ".git"
+            is_repo = git_path.is_dir() or git_path.is_file()
             _is_git_repo[project_root] = is_repo
-            _is_git_repo_checked[project_root] = True # Mark as checked
+            _is_git_repo_checked[project_root] = True
             if is_repo:
                 debug_print(f"Project root '{project_root}' appears to be a Git repository.")
             else:
-                debug_print(f"Project root '{project_root}' does not contain a .git directory.")
+                debug_print(f"Project root '{project_root}' does not contain a .git entry.")
 
 
 
