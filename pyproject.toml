@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.7" # Update if you use newer features (e.g., Python 3.6 in original)
 license = { text = "MIT" } # Or choose another license
 authors = [
-    { name = "Your Name", email = "your.email@example.com" },
+    { name = "Jelle Stoel" },
 ]
 classifiers = [ # Standard classifiers
     "Programming Language :: Python :: 3",
@@ -31,8 +31,8 @@ classifiers = [ # Standard classifiers
 ctx = "ctx.main:main_func"
 
 [project.urls] # Optional: Links for users
-"Homepage" = "https://github.com/yourusername/ctx-tool" # Change URL
-"Repository" = "https://github.com/yourusername/ctx-tool" # Change URL
+"Homepage" = "https://github.com/jellestoel/ctx-tool"
+"Repository" = "https://github.com/jellestoel/ctx-tool"
 
 # Optional: Tell setuptools where to find the package (useful with src layout)
 [tool.setuptools.packages.find]

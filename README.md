@@ -17,8 +17,8 @@
 The easiest way to get started. Downloads the standalone executable to `~/.local/bin` (ensure this is in your `$PATH`).
 
 ```bash
-# Download and install (Replace 'yourusername' with your actual GitHub username)
-curl -Ls https://github.com/yourusername/ctx-tool/releases/latest/download/ctx -o ~/.local/bin/ctx && chmod +x ~/.local/bin/ctx
+# Download and install
+curl -Ls https://github.com/jellestoel/ctx-tool/releases/latest/download/ctx -o ~/.local/bin/ctx && chmod +x ~/.local/bin/ctx
 ```
 
 ### Option 2: Python Tools (Best for Devs)
@@ -26,10 +26,10 @@ If you use Python, `uv` or `pipx` are the standard ways to install global CLIs. 
 
 ```bash
 # Using uv (Recommended)
-uv tool install git+https://github.com/yourusername/ctx-tool
+uv tool install git+https://github.com/jellestoel/ctx-tool
 
 # Using pipx
-pipx install git+https://github.com/yourusername/ctx-tool
+pipx install git+https://github.com/jellestoel/ctx-tool
 ```
 
 ### Option 3: Build from Source
@@ -37,7 +37,7 @@ If you want to build the standalone executable yourself:
 
 ```bash
 # Clone the repository
-git clone https://github.com/yourusername/ctx-tool && cd ctx-tool
+git clone https://github.com/jellestoel/ctx-tool && cd ctx-tool
 
 # Install dependencies (needed for vendoring into zipapp)
 pip install pyparsing
